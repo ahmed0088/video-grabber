@@ -204,14 +204,14 @@ footer{text-align:center;color:#5d647c;font-size:12px;margin-top:20px}
     <summary>How it works</summary>
     <ol>
       <li>Paste a link and choose a format.</li>
-      <li>Tap Download. GitHub opens with the request filled in.</li>
-      <li>Tap the green <b>Create</b> button once (signed in as the owner).</li>
-      <li>Come back here. In about a minute a Download button appears.</li>
+      <li>Tap Download. The server fetches it for you.</li>
+      <li>Stay on this page. When it is ready, the file saves or a Save button appears.</li>
     </ol>
+    <p>If the server is asleep the first try can take up to a minute. If it fails, tap Try again. Your link is only sent to this app's server, never to GitHub.</p>
     <p>Files are removed after 3 days. Private or login-only videos can't be fetched.</p>
   </details>
 </div>
-<footer>Video Grabber &middot; runs on GitHub Actions &middot; no tracking, no ads</footer>
+<footer>Video Grabber &middot; no accounts needed &middot; no tracking, no ads</footer>
 </main>
 <div id="inst"><div id="instt"></div><div class="r"><button id="instn">Not now</button><button class="p" id="insty">Install</button></div></div>
 <div id="toast"></div>
@@ -274,13 +274,13 @@ function step(n,state){
   else{bar.className="bar ind";bar.firstElementChild.style.width="";bar.firstElementChild.style.background=""}
 }
 function setPct(p){const bar=$("bar");bar.className="bar";const b=bar.firstElementChild;b.style.width=Math.max(4,Math.min(100,p))+"%";b.style.background=""}
-function startFallback(url,id){
-  const host=hostOf(url);
-  const body=["url: "+url,"mode: "+mode,"quality: "+quality,"thumb: "+($("thumb").checked?"yes":"no"),"subs: "+($("subs").checked?"yes":"no")].join("\n");
-  const gh="https://github.com/"+OWNER+"/"+REPO+"/issues/new?title="+encodeURIComponent("dl-"+id+": "+host)+"&body="+encodeURIComponent(body);
-  step(1);setSt("GitHub is opening. Tap the green Create button, then come back.");
-  window.open(gh,"_blank")||(location.href=gh);
-  poll(id);
+function failUi(id,msg){
+  step(1,"bad");setSt(msg,"bad");finish(id,"failed");
+  const url=(hist().find(x=>x.id===id)||{}).url||"";
+  $("res").innerHTML="";
+  const b=document.createElement("button");b.className="sv";b.textContent="Try again";
+  b.onclick=()=>{$("url").value=url;$("go").click()};
+  $("res").appendChild(b);
 }
 function prettyName(n){
   let t=n.replace(/ \[[^\]]+\]/,"").replace(/\.[^.]+$/,"");
@@ -312,7 +312,7 @@ async function shareFile(jid,f,btn){
   }catch(e){if(e&&e.name!=="AbortError")toast("Could not open share sheet, use the Save button")}
   btn.textContent="Save to Photos / Share";
 }
-async function runApi(url,id){
+async function runApi(url,id,tried){
   step(1);setSt("Sending to the server...");
   let jid;
   const wakeT=setTimeout(()=>setSt("Waking the server. It sleeps when idle, the first request can take up to a minute..."),7000);
@@ -320,17 +320,18 @@ async function runApi(url,id){
     const r=await fetch(API+"/api/prepare",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({url,mode,quality,thumb:$("thumb").checked,subs:$("subs").checked})});
     clearTimeout(wakeT);
     const d=await r.json();
-    if(!r.ok){step(1,"bad");setSt(d.error||"Request rejected","bad");finish(id,"failed");return}
+    if(!r.ok){failUi(id,d.error||"Request rejected. Tap Try again.");return}
     jid=d.id;
-  }catch(e){clearTimeout(wakeT);setSt("Server unreachable, using the GitHub method instead...","bad");startFallback(url,id);return}
+  }catch(e){clearTimeout(wakeT);if(!tried){setSt("Server is waking up, trying again...");setTimeout(()=>runApi(url,id,true),5000);return}
+    failUi(id,"Could not reach the server. Check your connection and tap Try again.");return}
   step(2);setSt("Downloading on the server...");
   let n=0;
   clearInterval(timer);
   timer=setInterval(async()=>{
-    n++;if(n>300){clearInterval(timer);step(2,"bad");setSt("Timed out.","bad");finish(id,"failed");return}
+    n++;if(n>300){clearInterval(timer);failUi(id,"Timed out.");return}
     try{
       const d=await (await fetch(API+"/api/status/"+jid)).json();
-      if(d.state==="failed"){clearInterval(timer);step(2,"bad");setSt(d.error||"This link can't be fetched (private, login-only or blocked).","bad");finish(id,"failed");return}
+      if(d.state==="failed"){clearInterval(timer);failUi(id,d.error||"This link can't be fetched (private, login-only or blocked).");return}
       if(d.state!=="done"){
         step(2);
         if(d.state==="working"&&d.pct>0){setSt("Downloading on the server... "+Math.round(d.pct)+"%");setPct(d.pct)}
@@ -340,7 +341,7 @@ async function runApi(url,id){
       clearInterval(timer);step(3,"ok");setSt("Ready. Your download should start by itself.","ok");
       $("res").innerHTML="";
       d.files=d.files.map((f,i)=>({f,i})).filter(o=>o.f.size>0);d.files.forEach(o=>$("res").appendChild(fileLink(jid,o.i,o.f)));d.files=d.files.map(o=>o.f);
-      if(!d.files.length){step(2,"bad");setSt("The server returned an empty file. Try again.","bad");finish(id,"failed");return}
+      if(!d.files.length){failUi(id,"The server returned an empty file. Try again.");return}
       const f0=d.files[0],ext0=f0.name.split(".").pop().toLowerCase();
       const pf=window.VG?VG.prefetch(API+"/api/file/"+jid+"/0",f0.name,{mp4:"video/mp4",mp3:"audio/mpeg",m4a:"audio/mp4"}[ext0]):null;
       if(pf&&navigator.canShare){const b=document.createElement("button");b.className="sv";b.textContent=mode==="video"?"Save to Photos / Share":"Share / Save to Files";b.onclick=()=>VG.shareFile(pf,f0.name);$("res").appendChild(b)}
@@ -360,41 +361,8 @@ $("go").onclick=()=>{
   const h=hist();h.unshift({id,url,state:"wait",t:Date.now()});saveHist(h);renderHist();
   $("res").innerHTML="";$("prog").classList.remove("hide");
   $("prog").scrollIntoView({behavior:"smooth",block:"center"});
-  if(API)runApi(url,id);else startFallback(url,id);
+  runApi(url,id);
 };
-async function api(p){const r=await fetch("https://api.github.com/repos/"+OWNER+"/"+REPO+p,{headers:{Accept:"application/vnd.github+json"}});if(!r.ok)throw new Error(r.status);return r.json()}
-function poll(id){
-  clearInterval(timer);let n=0;
-  const tick=async()=>{
-    n++;if(n>150){clearInterval(timer);step(2,"bad");setSt("Timed out. Check the Issues tab on GitHub.","bad");return}
-    try{
-      const list=await api("/issues?state=all&per_page=15");
-      const it=list.find(i=>i.title.startsWith("dl-"+id+":"));
-      if(!it){step(1);setSt("Waiting for you to tap Create on GitHub...");return}
-      if(it.state!=="closed"){step(2);setSt("Downloading on the server. Usually under a minute.");return}
-      const cs=await api("/issues/"+it.number+"/comments");
-      const c=cs.map(x=>x.body).find(b=>/^(DONE|FAILED)/.test(b));
-      if(!c){step(2);setSt("Finishing up...");return}
-      clearInterval(timer);
-      const h=hist();const j=h.find(x=>x.id===id);
-      if(c.startsWith("DONE")){
-        const links=[...c.matchAll(/^FILE: (\S+)/gm)].map(m=>m[1]);
-        step(3,"ok");setSt("Your file is ready.","ok");
-        $("res").innerHTML="";
-        links.forEach(l=>{const a=document.createElement("a");a.className="dl";a.href=l;
-          a.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0l-5-5m5 5l5-5M4 20h16"/></svg>';
-          const t=document.createElement("span");t.textContent="Download "+decodeURIComponent(l.split("/").pop());a.appendChild(t);$("res").appendChild(a)});
-        if(j){j.state="done";j.link=links[0]}
-        if(navigator.vibrate)navigator.vibrate(80);
-      }else{
-        step(2,"bad");setSt("Failed. This link can't be fetched (private, login-only or blocked).","bad");
-        if(j)j.state="failed";
-      }
-      saveHist(h);renderHist();
-    }catch(e){setSt("Checking... ("+e.message+")")}
-  };
-  timer=setInterval(tick,6000);tick();
-}
 let infoT=null,lastInfo="";
 function loadInfo(){
   const u=extract($("url").value);clearTimeout(infoT);
