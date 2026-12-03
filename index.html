@@ -92,7 +92,7 @@ h1 span{background:var(--g);-webkit-background-clip:text;background-clip:text;co
 .bar b{display:block;height:100%;width:0;background:var(--g);border-radius:9px;transition:width .6s}
 .bar.ind b{width:35%;animation:ind 1.4s ease-in-out infinite}
 @keyframes ind{0%{margin-left:-35%}100%{margin-left:100%}}
-#st{font-size:14px;color:var(--mut);text-align:center;min-height:21px}
+#st{font-size:14px;color:var(--mut);text-align:center;min-height:21px;overflow-wrap:anywhere;word-break:break-word;max-width:100%;padding:0 4px}
 #st.ok{color:var(--ok)}#st.bad{color:var(--bad)}
 #res{display:grid;gap:10px;margin-top:12px}
 .dl{display:flex;align-items:center;justify-content:flex-start;gap:12px;text-decoration:none;background:var(--ok);color:#04251a;font-weight:800;font-size:16px;min-height:60px;border-radius:16px;padding:10px 16px;box-shadow:0 10px 28px rgba(52,211,153,.35);line-height:1.2;text-align:left}
@@ -263,7 +263,8 @@ function renderHist(){
     $("hist").appendChild(d)});
 }
 $("hclr").onclick=()=>{localStorage.vg="[]";renderHist();toast("History cleared")};
-function setSt(t,c){$("st").textContent=t;$("st").className=c||""}
+function niceErr(t){t=String(t||"");if(/^error|https?:\/\/|traceback|yt-dlp/i.test(t)||t.length>140)return /unsupported url/i.test(t)?"This link type isn't supported. Try the link from the app's Share button.":"Could not save this link. Check it and try again.";return t}
+function setSt(t,c){if(c==="bad")t=niceErr(t);$("st").textContent=t;$("st").className=c||""}
 function step(n,state){
   document.querySelectorAll(".stp").forEach(e=>{const s=+e.dataset.s;e.className="stp"+(s<n?" ok":s===n?(state==="bad"?" bad":state==="ok"?" ok":" on"):"");
     const i=e.querySelector("i");i.className=(s===n&&!state)?"spin":"";i.textContent=(s<n||(s===n&&state==="ok"))?"\u2713":(s===n&&state==="bad")?"!":s});
@@ -290,7 +291,7 @@ function prettyName(n){
 function fmtSize(b){return b>=1048576?(b/1048576).toFixed(1)+" MB":Math.max(1,Math.round(b/1024))+" KB"}
 function fileLink(jid,i,f){
   const ext=f.name.split(".").pop().toLowerCase();
-  const kinds={mp4:"Video",webm:"Video",mkv:"Video",mp3:"Audio",m4a:"Audio",jpg:"Thumbnail",jpeg:"Thumbnail",png:"Thumbnail",webp:"Thumbnail",vtt:"Subtitles",srt:"Subtitles"};
+  const kinds={mp4:"Video",webm:"Video",mkv:"Video",mp3:"Audio",m4a:"Audio",jpg:"Thumbnail",jpeg:"Thumbnail",png:"Thumbnail",webp:"Thumbnail",vtt:"Subtitles",srt:"Subtitles",zip:"Photos (zip)"};
   const kind=kinds[ext]||ext.toUpperCase();
   const main=(kind==="Video"||kind==="Audio")&&!$("res").querySelector("a.dl");
   const a=document.createElement("a");a.className=main?"dl":"dl x";a.href=API+"/api/file/"+jid+"/"+i;a.setAttribute("download",f.name);
