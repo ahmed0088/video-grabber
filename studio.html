@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#07080d">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Grabber">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>Studio | Video Grabber</title>
+<link rel="stylesheet" href="ui.css">
+</head><body>
+<div class="bg"><i></i><i></i></div>
+<main>
+<header><div class="logo"><svg viewBox="0 0 24 24"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M20 4L8.1 15.9M14.5 14.5L20 20M8.1 8.1L12 12"/></svg></div>Studio</header>
+<h1>Cut, convert <span>and more</span></h1>
+<p class="lead">Trim video or audio, extract sound, make a GIF, shrink or convert. Use a file from your phone or a link.</p>
+
+<div class="card">
+  <p class="lbl">1. Tool</p>
+  <div class="chips" id="ops"></div>
+  <p class="st" id="opHint" style="margin:10px 0 0"></p>
+</div>
+
+<div class="card">
+  <p class="lbl">2. Source</p>
+  <div class="seg" id="src"><button data-v="file" class="on">From my phone</button><button data-v="url">From a link</button></div>
+  <div id="boxFile" style="margin-top:12px">
+    <label class="pick" id="pick"><b>Choose video or audio</b>Photos, Files or recordings. Up to 250 MB<input id="file" type="file" accept="video/*,audio/*,.mp4,.mov,.m4v,.webm,.mkv,.mp3,.m4a,.wav,.aac,.ogg,.opus,.flac,.avi"></label>
+    <div id="pv" class="hide" style="margin-top:12px"></div>
+  </div>
+  <div id="boxUrl" class="hide" style="margin-top:12px"><input id="url" type="url" inputmode="url" autocapitalize="off" autocorrect="off" placeholder="Paste a TikTok, Facebook, X, Reddit... link"></div>
+</div>
+
+<div class="card" id="cTrim">
+  <p class="lbl">3. Range <span id="dur"></span></p>
+  <div id="rngBox" class="hide">
+    <div class="rng"><div class="tr"></div><div class="fl" id="fl"></div><input type="range" id="rs" min="0" max="1000" value="0"><input type="range" id="re" min="0" max="1000" value="1000"></div>
+  </div>
+  <div class="row2">
+    <div><div class="lbl" style="margin-bottom:6px">Start</div><div class="time"><input id="ts" type="text" inputmode="decimal" value="0:00.0"></div>
+      <button class="btn o s hide" id="setS" style="margin-top:8px;width:100%">Set to player time</button></div>
+    <div><div class="lbl" style="margin-bottom:6px">End</div><div class="time"><input id="te" type="text" inputmode="decimal" placeholder="end"></div>
+      <button class="btn o s hide" id="setE" style="margin-top:8px;width:100%">Set to player time</button></div>
+  </div>
+  <p class="st" id="trimHint" style="margin:10px 0 0">Times like 1:23 or 83 (seconds). Leave End empty to cut to the end.</p>
+</div>
+
+<div class="card" id="cFmt">
+  <p class="lbl">Output format</p>
+  <div class="chips" id="fmts"></div>
+</div>
+
+<button class="btn" id="go">Start</button>
+
+<div class="card hide" id="prog" style="margin-top:14px">
+  <div class="st" id="st">Working...</div>
+  <div class="bar ind" id="bar"><div></div></div>
+  <div id="res"></div>
+</div>
+<p class="lead" style="font-size:13px;margin-top:12px">Files are deleted from the server after 15 minutes. Nothing is kept unless you save it.</p>
+</main>
+<script src="app.js"></script>
+<script>
+(function(){
+var $=function(i){return document.getElementById(i)};
+var API=VG.api, op="cut", srcKind="file", fmt=null, duration=0, localFile=null, objUrl=null, pv=null;
+var OPS={
+ cut:{n:"Cut / Trim",h:"Keep only the part between Start and End. Works for video and audio.",f:["auto","mp4","mp3","m4a","wav"],range:true},
+ audio:{n:"Extract audio",h:"Pull the sound out of a video as MP3, M4A or WAV. Trim optional.",f:["mp3","m4a","wav"],range:true},
+ gif:{n:"Make GIF",h:"Turn a short clip (up to ~10 s works best) into a looping GIF.",f:[],range:true},
+ convert:{n:"Convert",h:"Change the format: MP4, WebM, MP3, M4A or WAV.",f:["mp4","webm","mp3","m4a","wav"],range:false},
+ compress:{n:"Shrink size",h:"Re-encode video at up to 720p to make the file much smaller.",f:[],range:false},
+ mute:{n:"Remove sound",h:"Save the video without any audio track.",f:[],range:false}
+};
+var FN={auto:"Same type",mp4:"MP4",webm:"WebM",mp3:"MP3",m4a:"M4A",wav:"WAV"};
+function renderOps(){var b=$("ops");b.innerHTML="";Object.keys(OPS).forEach(function(k){var c=document.createElement("button");c.className="chip"+(k===op?" on":"");c.textContent=OPS[k].n;c.onclick=function(){op=k;fmt=null;renderOps();renderFmts()};b.appendChild(c)});$("opHint").textContent=OPS[op].h;$("cTrim").classList.toggle("hide",!OPS[op].range)}
+function renderFmts(){var o=OPS[op],b=$("fmts");b.innerHTML="";$("cFmt").classList.toggle("hide",!o.f.length);if(!fmt||o.f.indexOf(fmt)<0)fmt=o.f[0]||null;o.f.forEach(function(f){var c=document.createElement("button");c.className="chip"+(f===fmt?" on":"");c.textContent=FN[f];c.onclick=function(){fmt=f;renderFmts()};b.appendChild(c)})}
+document.querySelectorAll("#src button").forEach(function(b){b.onclick=function(){document.querySelectorAll("#src button").forEach(function(x){x.classList.remove("on")});b.classList.add("on");srcKind=b.dataset.v;$("boxFile").classList.toggle("hide",srcKind!=="file");$("boxUrl").classList.toggle("hide",srcKind!=="url");showRange()}});
+function p2s(t){t=(t||"").trim();if(!t)return null;if(/^\d+(\.\d+)?$/.test(t))return parseFloat(t);var m=t.match(/^(?:(\d+):)?(\d{1,2}):(\d{1,2}(?:\.\d+)?)$/);if(m)return (+m[1]||0)*3600+(+m[2])*60+parseFloat(m[3]);var n=t.match(/^(\d{1,3}):(\d{1,2}(?:\.\d+)?)$/);if(n)return (+n[1])*60+parseFloat(n[2]);return NaN}
+function s2p(s){s=Math.max(0,s);var m=Math.floor(s/60),x=(s-m*60).toFixed(1);return m+":"+(x<10?"0":"")+x}
+function showRange(){var has=srcKind==="file"&&duration>0;$("rngBox").classList.toggle("hide",!has);$("setS").classList.toggle("hide",!has);$("setE").classList.toggle("hide",!has);$("dur").textContent=has?"Length "+s2p(duration):""}
+function syncFromSliders(){var a=+$("rs").value,b=+$("re").value;if(a>b-5){if(this===$("rs"))a=b-5;else b=a+5}$("rs").value=a;$("re").value=b;$("fl").style.left=a/10+"%";$("fl").style.width=(b-a)/10+"%";$("ts").value=s2p(duration*a/1000);$("te").value=b>=1000?"":s2p(duration*b/1000);if(pv&&this===$("rs"))pv.currentTime=duration*a/1000;if(pv&&this===$("re"))pv.currentTime=Math.max(0,duration*b/1000-.5)}
+$("rs").oninput=syncFromSliders;$("re").oninput=syncFromSliders;
+function syncFromText(){if(!duration)return;var a=p2s($("ts").value)||0,b=p2s($("te").value);if(isNaN(a))return;$("rs").value=Math.min(995,a/duration*1000);$("re").value=(b==null||isNaN(b))?1000:Math.min(1000,b/duration*1000);$("fl").style.left=$("rs").value/10+"%";$("fl").style.width=($("re").value-$("rs").value)/10+"%"}
+$("ts").onchange=syncFromText;$("te").onchange=syncFromText;
+$("setS").onclick=function(){if(pv){$("ts").value=s2p(pv.currentTime);syncFromText()}};
+$("setE").onclick=function(){if(pv){$("te").value=s2p(pv.currentTime);syncFromText()}};
+$("file").onchange=function(){
+  var f=this.files[0];if(!f)return;localFile=f;
+  if(objUrl)URL.revokeObjectURL(objUrl);objUrl=URL.createObjectURL(f);
+  $("pick").innerHTML="<b>"+VG.esc(f.name)+"</b>"+VG.fmtSize(f.size)+" (tap to change)";
+  var isAudio=/^audio\//.test(f.type)||/\.(mp3|m4a|wav|aac|ogg|opus|flac)$/i.test(f.name);
+  var el=document.createElement(isAudio?"audio":"video");el.controls=true;el.playsInline=true;el.preload="metadata";el.src=objUrl;
+  $("pv").innerHTML="";$("pv").appendChild(el);$("pv").classList.remove("hide");pv=el;duration=0;showRange();
+  el.onloadedmetadata=function(){duration=el.duration||0;$("rs").value=0;$("re").value=1000;$("fl").style.left="0%";$("fl").style.width="100%";$("ts").value="0:00.0";$("te").value="";showRange()};
+  el.onerror=function(){$("trimHint").textContent="Preview not supported for this format, type the times by hand."};
+};
+function setSt(t,c){$("st").textContent=t;$("st").className="st "+(c||"")}
+function bar(mode,pct){var b=$("bar");b.className="bar"+(mode==="ind"?" ind":"");b.firstElementChild.style.width=mode==="ind"?"":(pct+"%");b.firstElementChild.style.background=mode==="bad"?"var(--bad)":""}
+function fail(t){setSt(t,"bad");bar("bad",100);$("go").disabled=false}
+function upload(file){
+  return new Promise(function(res,rej){
+    var x=new XMLHttpRequest();x.open("POST",API+"/api/upload?name="+encodeURIComponent(file.name));x.setRequestHeader("Content-Type","application/octet-stream");
+    x.upload.onprogress=function(e){if(e.lengthComputable){bar("pct",e.loaded/e.total*100);setSt("Uploading "+Math.round(e.loaded/e.total*100)+"%...")}};
+    x.onload=function(){var d={};try{d=JSON.parse(x.responseText)}catch(e){}if(x.status===200&&d.id)res(d.id);else rej(new Error(d.error||"Upload failed"))};
+    x.onerror=function(){rej(new Error("Server unreachable. It may be waking up, try again in a minute."))};
+    x.send(file);
+  });
+}
+async function run(){
+  var body={op:op};
+  if(fmt&&fmt!=="auto")body.format=fmt;
+  if(OPS[op].range){var s=p2s($("ts").value)||0,e=p2s($("te").value);if(isNaN(s)||(e!=null&&isNaN(e))){setSt("Check the time format (like 1:23)","bad");return}
+    if(e!=null&&e<=s){setSt("End must be after Start","bad");return}
+    if(op==="cut"&&!s&&e==null){setSt("Set a Start or an End to cut","bad");return}
+    body.start=s;if(e!=null)body.end=e}
+  var title;
+  $("prog").classList.remove("hide");$("res").innerHTML="";$("go").disabled=true;bar("ind");
+  $("prog").scrollIntoView({behavior:"smooth",block:"center"});
+  try{
+    if(srcKind==="file"){if(!localFile){fail("Choose a file first");return}
+      if(localFile.size>250*1048576){fail("File is over 250 MB");return}
+      setSt("Uploading...");bar("pct",0);body.upload=await upload(localFile);title=localFile.name.replace(/\.[^.]+$/,"")}
+    else{var u=($("url").value.match(/https?:\/\/\S+/)||[""])[0];if(!u){fail("Paste a valid link first");return}body.url=u;title=u.replace(/^https?:\/\/(www\.)?/,"").slice(0,60)}
+    setSt(srcKind==="url"?"Downloading and processing...":"Processing...");bar("ind");
+    var r=await fetch(API+"/api/process",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});var d=await r.json();
+    if(!r.ok){fail(d.error||"Rejected");return}
+    var jid=d.id,n=0;
+    var iv=setInterval(async function(){
+      n++;if(n>600){clearInterval(iv);fail("Timed out");return}
+      try{var s=await (await fetch(API+"/api/status/"+jid)).json();
+        if(s.state==="failed"){clearInterval(iv);fail(s.error||"Processing failed");return}
+        if(s.state!=="done")return;
+        clearInterval(iv);done(jid,s.files[0],title)}catch(e){}
+    },1500);
+  }catch(e){fail(e.message||"Failed")}
+}
+function done(jid,f,title){
+  bar("pct",100);setSt("Done. "+f.name+" ("+VG.fmtSize(f.size)+")","ok");$("go").disabled=false;
+  var url=API+"/api/file/"+jid+"/0",res=$("res");res.innerHTML="";
+  var ext=f.name.split(".").pop().toLowerCase(),type={mp4:"video/mp4",webm:"video/webm",mp3:"audio/mpeg",m4a:"audio/mp4",wav:"audio/wav",gif:"image/gif"}[ext];
+  var pf=VG.prefetch(url,f.name,type);
+  var prev;
+  if(ext==="gif"){prev=document.createElement("img");prev.style.cssText="width:100%;border-radius:14px;margin:10px 0"}
+  else{prev=document.createElement(/^(mp3|m4a|wav)$/.test(ext)?"audio":"video");prev.controls=true;prev.playsInline=true;prev.style.margin="10px 0"}
+  pf.p.then(function(o){if(o.blob){prev.src=URL.createObjectURL(o.blob)}else{prev.src=url}});
+  res.appendChild(prev);
+  var a=document.createElement("a");a.className="btn";a.textContent="Save "+f.name;a.href=url;a.setAttribute("download",f.name);a.style.marginTop="6px";res.appendChild(a);
+  if(navigator.canShare){var b=document.createElement("button");b.className="btn o";b.style.marginTop="8px";b.textContent=/^(mp4|gif)$/.test(ext)?"Save to Photos / Share":"Share / Save to Files";b.onclick=function(){VG.shareFile(pf,f.name)};res.appendChild(b)}
+  VG.log({title:f.name.replace(/\.[^.]+$/,""),url:srcKind==="url"?body0.url||"":"",site:srcKind==="url"?"link":"phone",kind:op,format:ext,size:f.size});
+  if(navigator.vibrate)navigator.vibrate(80);
+}
+var body0={};
+var _run=run;run=async function(){body0={};var u=($("url").value.match(/https?:\/\/\S+/)||[""])[0];if(srcKind==="url")body0.url=u;return _run()};
+$("go").onclick=function(){run()};
+renderOps();renderFmts();
+var q=new URLSearchParams(location.search),qu=q.get("u")||(q.get("text")||"").match(/https?:\/\/\S+/);
+if(qu){var uu=Array.isArray(qu)?qu[0]:qu;document.querySelector('#src button[data-v="url"]').click();$("url").value=uu}
+})();
+</script>
+</body></html>

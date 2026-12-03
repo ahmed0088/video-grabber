@@ -309,7 +309,11 @@ async function runApi(url,id){
       clearInterval(timer);step(3,"ok");setSt("Ready. Your download should start by itself.","ok");
       $("res").innerHTML="";
       d.files.forEach((f,i)=>$("res").appendChild(fileLink(jid,i,f)));
-      if(mode==="video"&&navigator.canShare){const b=document.createElement("button");b.className="sv";b.textContent="Save to Photos / Share";b.onclick=()=>shareFile(jid,d.files[0],b);$("res").appendChild(b)}
+      const f0=d.files[0],ext0=f0.name.split(".").pop().toLowerCase();
+      const pf=window.VG?VG.prefetch(API+"/api/file/"+jid+"/0",f0.name,{mp4:"video/mp4",mp3:"audio/mpeg",m4a:"audio/mp4"}[ext0]):null;
+      if(pf&&navigator.canShare){const b=document.createElement("button");b.className="sv";b.textContent=mode==="video"?"Save to Photos / Share":"Share / Save to Files";b.onclick=()=>VG.shareFile(pf,f0.name);$("res").appendChild(b)}
+      if(/^(mp4|mp3|m4a)$/.test(ext0)){const e=document.createElement("a");e.className="sv";e.style.cssText="display:block;text-align:center;text-decoration:none";e.href="studio.html?u="+encodeURIComponent(url);e.textContent="Cut or convert this in Studio";$("res").appendChild(e)}
+      if(window.VG)VG.log({title:f0.name.replace(/\.[^.]+$/,""),url:url,site:nameOf(url),kind:"download",format:ext0,size:f0.size});
       finish(id,"done",API+"/api/file/"+jid+"/0");
       if(navigator.vibrate)navigator.vibrate(80);
       const first=$("res").querySelector("a.dl");if(first)setTimeout(()=>first.click(),300);
@@ -389,5 +393,6 @@ const p=sp.get("u")||sp.get("text");
 if(p){$("url").value=extract(p);}
 detect();loadInfo();
 </script>
+<script src="app.js"></script>
 </body>
 </html>

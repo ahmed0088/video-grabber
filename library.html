@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#07080d">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>Library | Video Grabber</title>
+<link rel="stylesheet" href="ui.css">
+</head><body>
+<div class="bg"><i></i><i></i></div>
+<main>
+<header><div class="logo"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M3 9h18M8 14h8"/></svg></div>Library</header>
+<h1>Your <span>history</span></h1>
+<p class="lead" id="lead"></p>
+<div class="card" id="signCard"><p style="margin:0 0 12px">Sign in to keep your history on every device. The tools still work without an account.</p><button class="btn" id="signBtn">Sign in or create account</button></div>
+<div class="card hide" id="listCard">
+  <p class="lbl"><span id="cnt">History</span><button class="btn r s" id="clr">Clear all</button></p>
+  <div id="list"></div>
+</div>
+</main>
+<script src="app.js"></script>
+<script>
+(function(){
+var $=function(i){return document.getElementById(i)};
+var items=[];
+function render(){
+  $("listCard").classList.toggle("hide",!items.length);
+  $("cnt").textContent=items.length+" item"+(items.length===1?"":"s");
+  $("list").innerHTML="";
+  items.forEach(function(x){
+    var d=document.createElement("div");d.className="it";
+    var ic=document.createElement("div");ic.className="ic";ic.textContent=(x.format||x.kind||"dl").slice(0,4).toUpperCase();
+    var tx=document.createElement("div");tx.className="tx";
+    var b=document.createElement("b");b.textContent=x.title||x.url||"Untitled";
+    var s=document.createElement("small");s.textContent=[x.kind||"download",x.site,x.size?VG.fmtSize(x.size):"",VG.ago(x.t)].filter(Boolean).join(" \u00b7 ");
+    tx.append(b,s);d.append(ic,tx);
+    if(x.url){var a=document.createElement("a");a.className="btn o s";a.href="./?u="+encodeURIComponent(x.url);a.textContent="Again";d.appendChild(a)}
+    var r=document.createElement("button");r.className="btn r s";r.textContent="\u00d7";r.setAttribute("aria-label","Remove");r.onclick=function(){VG.removeEntry(x.id).then(load)};d.appendChild(r);
+    $("list").appendChild(d);
+  });
+}
+function load(){
+  var local=VG.localLib();
+  if(VG.user){
+    VG.cloudHistory().then(function(c){
+      var ids={};c.forEach(function(x){ids[x.id]=1});
+      items=c.concat(local.filter(function(x){return !ids[x.id]})).sort(function(a,b){return b.t-a.t});
+      $("lead").textContent="Synced to "+VG.user.email;render();
+    }).catch(function(){items=local;$("lead").textContent="Could not reach the cloud, showing this device.";render()});
+  }else{items=local;$("lead").textContent=local.length?"Saved on this device only.":"Nothing here yet. Download or edit something and it shows up here.";render()}
+  $("signCard").classList.toggle("hide",!!VG.user);
+}
+$("signBtn").onclick=function(){VG.openAccount()};
+$("clr").onclick=function(){if(confirm("Delete all history?"))VG.clearLib().then(load)};
+load();VG.ready.then(load);VG.onUser(function(){load()});
+})();
+</script>
+</body></html>
