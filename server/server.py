@@ -373,6 +373,27 @@ def cleaner():
         for k in old:
             shutil.rmtree(os.path.join(TMP, k), ignore_errors=True)
 
+# --- HotelOps cloud-run proxy: holds the GitHub start key (env GH_START_KEY) so no device has to ---
+GH_KEY = os.environ.get("GH_START_KEY", "").strip()
+GH_REPO = "ahmed0088/Depature-Tool"
+GH_FLOWS = set(f for f in os.environ.get("GH_WORKFLOWS", "neorcha.yml").split(",") if f)
+GH_DISP = []
+
+def gh_call(method, path, body=None):
+    req = urllib.request.Request("https://api.github.com/repos/" + GH_REPO + path, method=method,
+        data=json.dumps(body).encode() if body is not None else None,
+        headers={"Accept": "application/vnd.github+json", "Authorization": "Bearer " + GH_KEY,
+                 "X-GitHub-Api-Version": "2022-11-28", "Content-Type": "application/json", "User-Agent": "hotelops-proxy"})
+    try:
+        with urllib.request.urlopen(req, timeout=20) as r:
+            raw = r.read()
+            return r.status, (json.loads(raw) if raw else None)
+    except urllib.error.HTTPError as e:
+        return e.code, None
+    except Exception:
+        return 0, None
+
+
 class H(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
     def log_message(self, *a): pass
@@ -392,12 +413,64 @@ class H(BaseHTTPRequestHandler):
         self.send_header("Cache-Control", "no-store")
         self.end_headers()
         self.wfile.write(b)
+    def gh_guard(self, limit):
+        if not origin_ok(self.headers.get("Origin", "")):
+            self.js(403, {"error": "Not allowed"}); return False
+        if not GH_KEY:
+            self.js(503, {"error": "not configured"}); return False
+        if not rate_ok("gh:" + self.ip(), limit, 600):
+            self.js(429, {"error": "Too many requests, wait a few minutes"}); return False
+        return True
+    def gh_get(self, u, qs):
+        wf = qs.get("workflow", "neorcha.yml")
+        if u.path == "/gh/status":
+            if not origin_ok(self.headers.get("Origin", "")):
+                return self.js(403, {"error": "Not allowed"})
+            if not GH_KEY:
+                return self.js(200, {"configured": False})
+            if not rate_ok("gh:" + self.ip(), 60, 600):
+                return self.js(429, {"error": "Too many requests"})
+            st, _ = gh_call("GET", "/actions/workflows/neorcha.yml")
+            return self.js(200, {"configured": True, "ok": st == 200, "github": st})
+        if u.path == "/gh/runs":
+            if wf not in GH_FLOWS: return self.js(400, {"error": "Unknown workflow"})
+            if not self.gh_guard(400): return
+            st, j = gh_call("GET", "/actions/workflows/" + wf + "/runs?per_page=5&event=workflow_dispatch")
+            if st != 200 or not j: return self.js(502, {"error": "GitHub answered " + str(st), "github": st})
+            keep = ("id", "status", "conclusion", "display_title", "html_url", "run_number", "updated_at", "created_at", "run_started_at")
+            return self.js(200, {"workflow_runs": [{k: r.get(k) for k in keep} for r in (j.get("workflow_runs") or [])[:5]]})
+        return self.js(404, {"error": "Not found"})
+    def gh_post(self, u):
+        if u.path != "/gh/dispatch": return self.js(404, {"error": "Not found"})
+        try:
+            n = int(self.headers.get("Content-Length", "0"))
+            if n > 20000: raise ValueError
+            body = json.loads(self.rfile.read(n) or b"{}")
+        except Exception:
+            return self.js(400, {"error": "Bad request"})
+        wf = str(body.get("workflow", "neorcha.yml"))
+        inputs = body.get("inputs") or {}
+        if wf not in GH_FLOWS: return self.js(400, {"error": "Unknown workflow"})
+        if not isinstance(inputs, dict) or len(inputs) > 20 or any(not isinstance(k, str) or not re.match(r"^[a-z_]{1,30}$", k) or not isinstance(v, str) or len(v) > 4000 for k, v in inputs.items()):
+            return self.js(400, {"error": "Bad inputs"})
+        if not self.gh_guard(10): return
+        now = time.time()
+        with LOCK:
+            GH_DISP[:] = [t for t in GH_DISP if now - t < 3600]
+            if len(GH_DISP) >= 12:
+                return self.js(429, {"error": "Too many cloud runs this hour"})
+            GH_DISP.append(now)
+        st, _ = gh_call("POST", "/actions/workflows/" + wf + "/dispatches", {"ref": "main", "inputs": inputs})
+        if st == 204: return self.js(200, {"ok": True})
+        return self.js(502, {"error": "GitHub answered " + str(st), "github": st})
+
     def do_OPTIONS(self):
         self.send_response(204); self.cors(); self.send_header("Content-Length", "0"); self.end_headers()
     def ip(self):
         return (self.headers.get("X-Forwarded-For", "") or self.client_address[0]).split(",")[0].strip()
     def do_GET(self):
         u = urlparse(self.path); qs = {k: v[0] for k, v in parse_qs(u.query).items()}
+        if u.path.startsWith("/gh/"): return self.gh_get(u, qs)
         if u.path in ("/", "/health", "/api/health"):
             return self.js(200, {"ok": True, "service": "video-grabber"})
         if u.path == "/api/info":
@@ -448,6 +521,7 @@ class H(BaseHTTPRequestHandler):
         self.js(404, {"error": "Not found"})
     def do_POST(self):
         u = urlparse(self.path)
+        if u.path.startsWith("/gh/"): return self.gh_post(u)
         if u.path == "/api/upload":
             return self.upload(parse_qs(u.query))
         if u.path == "/api/process":
