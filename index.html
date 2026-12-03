@@ -4,6 +4,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#07080d">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Grabber">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <title>Video Grabber, fast video downloader</title>
 <meta name="description" content="Ad-free video downloader for TikTok, Facebook, Instagram, X and more. MP4 up to 4K, MP3, M4A, thumbnails and subtitles.">
 <style>
@@ -110,6 +117,18 @@ footer{text-align:center;color:#5d647c;font-size:12px;margin-top:20px}
 #toast{position:fixed;left:50%;bottom:calc(env(safe-area-inset-bottom) + 22px);transform:translate(-50%,30px);background:#1c2033;border:1px solid var(--line);color:var(--tx);padding:11px 18px;border-radius:14px;font-size:14px;font-weight:600;opacity:0;pointer-events:none;transition:.25s;z-index:9;max-width:90vw;text-align:center}
 #toast.show{opacity:1;transform:translate(-50%,0)}
 .hide{display:none!important}
+#pv{display:none;gap:12px;margin-top:12px;align-items:center;background:rgba(0,0,0,.3);border:1px solid var(--line);border-radius:14px;padding:8px}
+#pv.on{display:flex}
+#pv img{width:64px;height:64px;border-radius:10px;object-fit:cover;background:#1b1f2e;flex:none}
+#pv div{min-width:0;font-size:13px;color:var(--mut)}
+#pv b{display:block;color:var(--tx);font-size:14px;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.sv{display:flex;align-items:center;justify-content:center;gap:10px;border:1.5px solid var(--line);background:var(--panel2);color:var(--tx);font:700 15px -apple-system,system-ui,sans-serif;height:50px;border-radius:14px;cursor:pointer}
+#inst{display:none;position:fixed;left:16px;right:16px;bottom:calc(env(safe-area-inset-bottom) + 16px);z-index:8;background:#1c2033;border:1px solid var(--line);border-radius:18px;padding:14px 16px;box-shadow:0 10px 40px rgba(0,0,0,.6);font-size:14px;color:var(--tx)}
+#inst.on{display:block}
+#inst .r{display:flex;gap:8px;margin-top:10px}
+#inst button{flex:1;height:42px;border:0;border-radius:12px;font:700 14px -apple-system,system-ui,sans-serif;cursor:pointer;background:var(--panel2);color:var(--tx)}
+#inst button.p{background:var(--g)}
+.ibtn{font:700 12px -apple-system,system-ui,sans-serif}
 </style>
 </head>
 <body>
@@ -131,6 +150,7 @@ footer{text-align:center;color:#5d647c;font-size:12px;margin-top:20px}
     <button class="ib" id="paste">Paste</button>
   </div>
   <div id="det"></div>
+  <div id="pv"><img id="pvi" alt=""><div><b id="pvt"></b><span id="pvs"></span></div></div>
 </div>
 
 <div class="plats">
@@ -186,10 +206,12 @@ footer{text-align:center;color:#5d647c;font-size:12px;margin-top:20px}
 </div>
 <footer>Video Grabber &middot; runs on GitHub Actions &middot; no tracking, no ads</footer>
 </main>
+<div id="inst"><div id="instt"></div><div class="r"><button id="instn">Not now</button><button class="p" id="insty">Install</button></div></div>
 <div id="toast"></div>
 
 <script>
 const OWNER="ahmed0088", REPO="video-grabber";
+const API="https://video-grabber-api.onrender.com";
 const $=id=>document.getElementById(id);
 let mode="video", timer=null, quality="best";
 const QS=[["best","Best","Auto"],["2160","4K","Ultra HD"],["1080","1080p","Full HD"],["720","720p","HD"],["480","480p","Data saver"],["360","360p","Smallest"]];
@@ -243,19 +265,66 @@ function step(n,state){
   else if(state==="bad"){bar.className="bar";bar.firstElementChild.style.width="100%";bar.firstElementChild.style.background="var(--bad)"}
   else{bar.className="bar ind";bar.firstElementChild.style.width="";bar.firstElementChild.style.background=""}
 }
+function startFallback(url,id){
+  const host=hostOf(url);
+  const body=["url: "+url,"mode: "+mode,"quality: "+quality,"thumb: "+($("thumb").checked?"yes":"no"),"subs: "+($("subs").checked?"yes":"no")].join("\n");
+  const gh="https://github.com/"+OWNER+"/"+REPO+"/issues/new?title="+encodeURIComponent("dl-"+id+": "+host)+"&body="+encodeURIComponent(body);
+  step(1);setSt("GitHub is opening. Tap the green Create button, then come back.");
+  window.open(gh,"_blank")||(location.href=gh);
+  poll(id);
+}
+function fileLink(jid,i,f){
+  const a=document.createElement("a");a.className="dl";a.href=API+"/api/file/"+jid+"/"+i;a.setAttribute("download",f.name);
+  a.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0l-5-5m5 5l5-5M4 20h16"/></svg>';
+  const t=document.createElement("span");t.textContent=(i===0?"Save ":"")+f.name.replace(/ \[[^\]]+\]/,"").slice(0,40)+" ("+(f.size/1048576).toFixed(1)+" MB)";a.appendChild(t);return a;
+}
+async function shareFile(jid,f,btn){
+  btn.textContent="Preparing...";
+  try{
+    const r=await fetch(API+"/api/file/"+jid+"/0");const bl=await r.blob();
+    const file=new File([bl],f.name,{type:bl.type});
+    if(navigator.canShare&&navigator.canShare({files:[file]})){await navigator.share({files:[file]})}
+    else{const u=URL.createObjectURL(bl);const a=document.createElement("a");a.href=u;a.download=f.name;document.body.appendChild(a);a.click();a.remove()}
+  }catch(e){if(e&&e.name!=="AbortError")toast("Could not open share sheet, use the Save button")}
+  btn.textContent="Save to Photos / Share";
+}
+async function runApi(url,id){
+  step(1);setSt("Sending to the server...");
+  let jid;
+  try{
+    const r=await fetch(API+"/api/prepare",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({url,mode,quality,thumb:$("thumb").checked,subs:$("subs").checked})});
+    const d=await r.json();
+    if(!r.ok){step(1,"bad");setSt(d.error||"Request rejected","bad");finish(id,"failed");return}
+    jid=d.id;
+  }catch(e){setSt("Server unreachable, using the GitHub method instead...","bad");startFallback(url,id);return}
+  step(2);setSt("Downloading on the server...");
+  let n=0;
+  clearInterval(timer);
+  timer=setInterval(async()=>{
+    n++;if(n>300){clearInterval(timer);step(2,"bad");setSt("Timed out.","bad");finish(id,"failed");return}
+    try{
+      const d=await (await fetch(API+"/api/status/"+jid)).json();
+      if(d.state==="failed"){clearInterval(timer);step(2,"bad");setSt(d.error||"This link can't be fetched (private, login-only or blocked).","bad");finish(id,"failed");return}
+      if(d.state!=="done"){step(2);return}
+      clearInterval(timer);step(3,"ok");setSt("Ready. Your download should start by itself.","ok");
+      $("res").innerHTML="";
+      d.files.forEach((f,i)=>$("res").appendChild(fileLink(jid,i,f)));
+      if(mode==="video"&&navigator.canShare){const b=document.createElement("button");b.className="sv";b.textContent="Save to Photos / Share";b.onclick=()=>shareFile(jid,d.files[0],b);$("res").appendChild(b)}
+      finish(id,"done",API+"/api/file/"+jid+"/0");
+      if(navigator.vibrate)navigator.vibrate(80);
+      const first=$("res").querySelector("a.dl");if(first)setTimeout(()=>first.click(),300);
+    }catch(e){setSt("Checking...")}
+  },1500);
+}
+function finish(id,state,link){const h=hist();const j=h.find(x=>x.id===id);if(j){j.state=state;if(link)j.link=link}saveHist(h);renderHist()}
 $("go").onclick=()=>{
   const url=extract($("url").value);
   if(!/^https?:\/\/\S+$/.test(url)){$("prog").classList.remove("hide");step(1,"bad");setSt("Enter a valid link starting with http","bad");$("url").focus();return}
   const id=Math.random().toString(36).slice(2,8);
-  const host=hostOf(url);
-  const body=["url: "+url,"mode: "+mode,"quality: "+quality,"thumb: "+($("thumb").checked?"yes":"no"),"subs: "+($("subs").checked?"yes":"no")].join("\n");
-  const gh="https://github.com/"+OWNER+"/"+REPO+"/issues/new?title="+encodeURIComponent("dl-"+id+": "+host)+"&body="+encodeURIComponent(body);
   const h=hist();h.unshift({id,url,state:"wait",t:Date.now()});saveHist(h);renderHist();
   $("res").innerHTML="";$("prog").classList.remove("hide");
-  step(1);setSt("GitHub is opening. Tap the green Create button, then come back.");
   $("prog").scrollIntoView({behavior:"smooth",block:"center"});
-  window.open(gh,"_blank")||(location.href=gh);
-  poll(id);
+  if(API)runApi(url,id);else startFallback(url,id);
 };
 async function api(p){const r=await fetch("https://api.github.com/repos/"+OWNER+"/"+REPO+p,{headers:{Accept:"application/vnd.github+json"}});if(!r.ok)throw new Error(r.status);return r.json()}
 function poll(id){
@@ -290,11 +359,35 @@ function poll(id){
   };
   timer=setInterval(tick,6000);tick();
 }
+let infoT=null,lastInfo="";
+function loadInfo(){
+  const u=extract($("url").value);clearTimeout(infoT);
+  if(!API||!/^https?:\/\/\S+\.\S+/.test(u)){$("pv").classList.remove("on");return}
+  infoT=setTimeout(async()=>{
+    if(u===lastInfo)return;lastInfo=u;
+    try{const r=await fetch(API+"/api/info?url="+encodeURIComponent(u));const d=await r.json();
+      if(!r.ok||!d.title){$("pv").classList.remove("on");return}
+      $("pvt").textContent=d.title;$("pvs").textContent=[d.uploader,d.duration?Math.floor(d.duration/60)+":"+String(Math.floor(d.duration%60)).padStart(2,"0"):""].filter(Boolean).join(" \u00b7 ");
+      if(d.thumbnail){$("pvi").src=d.thumbnail;$("pvi").style.display=""}else $("pvi").style.display="none";
+      $("pv").classList.add("on");
+    }catch(e){$("pv").classList.remove("on")}
+  },700);
+}
+$("url").addEventListener("input",loadInfo);
+if(API)fetch(API+"/health").catch(()=>{});
+if("serviceWorker" in navigator)navigator.serviceWorker.register("sw.js").catch(()=>{});
+let dip=null;
+const standalone=matchMedia("(display-mode: standalone)").matches||navigator.standalone;
+const ios=/iphone|ipad|ipod/i.test(navigator.userAgent);
+function showInst(txt,btn,fn){if(standalone||localStorage.vgi==="1")return;$("instt").textContent=txt;$("insty").textContent=btn;$("insty").onclick=fn;$("inst").classList.add("on")}
+$("instn").onclick=()=>{$("inst").classList.remove("on");localStorage.vgi="1"};
+addEventListener("beforeinstallprompt",e=>{e.preventDefault();dip=e;setTimeout(()=>showInst("Install Video Grabber as an app on your phone.","Install",async()=>{$("inst").classList.remove("on");dip.prompt();await dip.userChoice;dip=null}),1500)});
+if(ios&&!standalone)setTimeout(()=>showInst("Install as an app: tap the Share button in Safari, then Add to Home Screen.","Got it",()=>{$("inst").classList.remove("on");localStorage.vgi="1"}),2500);
 renderQs();renderHist();
 const sp=new URLSearchParams(location.search);
 const p=sp.get("u")||sp.get("text");
 if(p){$("url").value=extract(p);}
-detect();
+detect();loadInfo();
 </script>
 </body>
 </html>
