@@ -1,0 +1,61 @@
+name: Download
+on:
+  issues:
+    types: [opened]
+permissions:
+  contents: write
+  issues: write
+concurrency:
+  group: dl-${{ github.event.issue.number }}
+jobs:
+  download:
+    # Only the repo owner can trigger downloads, only for titles starting with "dl-".
+    if: github.actor == github.repository_owner && startsWith(github.event.issue.title, 'dl-')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install yt-dlp
+        run: pip install -U "yt-dlp[default]"
+      - name: Download
+        id: dl
+        env:
+          ISSUE_BODY: ${{ github.event.issue.body }}
+        run: python scripts/dl.py out 2>&1 | tee dl.log
+      - name: Publish release
+        if: success()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NUM: ${{ github.event.issue.number }}
+        run: |
+          tag="dl-$NUM"
+          gh release create "$tag" out/* --title "$tag" --notes "Temporary download, auto-deleted after 3 days."
+          {
+            echo "DONE"
+            for f in out/*; do
+              n=$(basename "$f")
+              enc=$(python3 -c 'import sys,urllib.parse;print(urllib.parse.quote(sys.argv[1]))' "$n")
+              echo "FILE: https://github.com/${GITHUB_REPOSITORY}/releases/download/${tag}/${enc}"
+            done
+          } > comment.txt
+          gh issue comment "$NUM" --body-file comment.txt
+          gh issue close "$NUM"
+      - name: Report failure
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NUM: ${{ github.event.issue.number }}
+        run: |
+          {
+            echo "FAILED"
+            echo
+            echo "This link could not be downloaded (private, login-only, blocked from GitHub servers, or unsupported). Last log lines:"
+            echo '```'
+            tail -n 8 dl.log 2>/dev/null | cut -c1-300
+            echo '```'
+          } > comment.txt
+          gh issue comment "$NUM" --body-file comment.txt
+          gh issue close "$NUM"
