@@ -3,106 +3,257 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#0b0d12">
-<title>Video Grabber</title>
+<meta name="theme-color" content="#07080d">
+<title>Video Grabber, fast video downloader</title>
+<meta name="description" content="Ad-free video downloader for TikTok, Facebook, Instagram, X and more. MP4 up to 4K, MP3, M4A, thumbnails and subtitles.">
 <style>
-:root{--bg:#0b0d12;--card:#151924;--line:#252b3b;--tx:#e8ecf5;--mut:#8b94ab;--ac:#4f8cff;--ok:#2ecc8f;--bad:#ff5d6c}
-*{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--tx);font:16px/1.4 -apple-system,system-ui,Segoe UI,Roboto,sans-serif;padding:env(safe-area-inset-top) 16px 40px}
+:root{--bg:#07080d;--panel:rgba(255,255,255,.055);--panel2:rgba(255,255,255,.09);--line:rgba(255,255,255,.12);--tx:#f2f4fb;--mut:#8f97b0;--a:#7c5cff;--b:#22d3ee;--ok:#34d399;--bad:#fb7185;--warn:#fbbf24;--g:linear-gradient(135deg,#7c5cff,#22d3ee)}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html{background:var(--bg)}
+body{margin:0;min-height:100vh;color:var(--tx);font:16px/1.45 -apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Roboto,sans-serif;padding:max(env(safe-area-inset-top),14px) 16px calc(env(safe-area-inset-bottom) + 40px);overflow-x:hidden;position:relative}
+.bg{position:fixed;inset:0;z-index:-1;overflow:hidden;background:radial-gradient(1200px 600px at 50% -10%,#14112b,#07080d 60%)}
+.bg i{position:absolute;border-radius:50%;filter:blur(80px);opacity:.55;animation:fl 14s ease-in-out infinite alternate}
+.bg i:nth-child(1){width:300px;height:300px;background:#7c5cff;top:-80px;left:-90px}
+.bg i:nth-child(2){width:280px;height:280px;background:#0ea5c6;top:35%;right:-120px;animation-delay:-5s}
+.bg i:nth-child(3){width:240px;height:240px;background:#c026d3;bottom:-90px;left:15%;opacity:.3;animation-delay:-9s}
+@keyframes fl{to{transform:translate(40px,50px) scale(1.15)}}
 main{max-width:560px;margin:0 auto}
-h1{font-size:26px;margin:22px 0 4px}
-.sub{color:var(--mut);margin:0 0 18px;font-size:14px}
-.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px;margin-bottom:14px}
-label{display:block;font-size:13px;color:var(--mut);margin:12px 0 6px}
-.row{display:flex;gap:8px}
-input[type=url],input[type=text],select{width:100%;padding:14px;border-radius:12px;border:1px solid var(--line);background:#0e121b;color:var(--tx);font-size:16px}
-button{font:inherit;border:0;border-radius:12px;padding:14px 16px;background:#222a3c;color:var(--tx);cursor:pointer}
-button.pri{background:var(--ac);color:#fff;font-weight:600;width:100%;margin-top:16px;font-size:17px}
-button:disabled{opacity:.5}
-.chips{display:flex;gap:8px;flex-wrap:wrap}
-.chip{flex:1;text-align:center;padding:12px 8px;border-radius:12px;border:1px solid var(--line);background:#0e121b;cursor:pointer;min-width:90px}
-.chip.on{border-color:var(--ac);background:#16233f;color:#fff}
-.tog{display:flex;align-items:center;gap:10px;margin-top:12px;color:var(--tx);font-size:15px}
-.tog input{width:20px;height:20px}
-.st{font-size:14px;margin-top:10px}
-.ok{color:var(--ok)}.bad{color:var(--bad)}.mut{color:var(--mut)}
-a.dl{display:block;text-align:center;background:var(--ok);color:#04150e;text-decoration:none;font-weight:700;border-radius:12px;padding:14px;margin-top:10px;word-break:break-all}
-.hist div{padding:10px 0;border-top:1px solid var(--line);font-size:14px;word-break:break-all}
-.hist div:first-child{border-top:0}
-small{color:var(--mut)}
-ol{padding-left:18px;margin:6px 0;color:var(--mut);font-size:14px}
+header{display:flex;align-items:center;justify-content:space-between;padding:6px 2px 18px}
+.brand{display:flex;align-items:center;gap:10px;font-weight:800;font-size:18px;letter-spacing:-.2px}
+.logo{width:38px;height:38px;border-radius:12px;background:var(--g);display:grid;place-items:center;box-shadow:0 8px 24px rgba(124,92,255,.45)}
+.logo svg{width:20px;height:20px}
+.pill{font-size:12px;font-weight:600;color:var(--ok);background:rgba(52,211,153,.12);border:1px solid rgba(52,211,153,.3);padding:5px 10px;border-radius:99px;display:flex;gap:6px;align-items:center}
+.pill:before{content:"";width:6px;height:6px;border-radius:50%;background:var(--ok);box-shadow:0 0 8px var(--ok)}
+h1{font-size:clamp(30px,9vw,42px);line-height:1.05;letter-spacing:-1.2px;margin:6px 0 10px;font-weight:800}
+h1 span{background:var(--g);-webkit-background-clip:text;background-clip:text;color:transparent}
+.lead{color:var(--mut);margin:0 0 20px;font-size:15px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:22px;padding:16px;margin-bottom:14px;-webkit-backdrop-filter:blur(18px);backdrop-filter:blur(18px);box-shadow:0 10px 40px rgba(0,0,0,.35)}
+.lbl{font-size:12px;font-weight:700;letter-spacing:.9px;text-transform:uppercase;color:var(--mut);margin:0 0 10px;display:flex;justify-content:space-between;align-items:center}
+.inp{display:flex;align-items:center;gap:8px;background:rgba(0,0,0,.35);border:1.5px solid var(--line);border-radius:16px;padding:0 6px 0 14px;transition:.2s}
+.inp:focus-within{border-color:var(--a);box-shadow:0 0 0 4px rgba(124,92,255,.2)}
+.inp svg{flex:none;width:20px;height:20px;color:var(--mut)}
+#url{flex:1;min-width:0;background:none;border:0;outline:0;color:var(--tx);font:16px -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;height:54px}
+#url::placeholder{color:#5d647c}
+.ib{flex:none;height:42px;min-width:42px;padding:0 12px;border-radius:12px;border:0;background:var(--panel2);color:var(--tx);font:600 14px -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:6px;transition:.15s}
+.ib:active{transform:scale(.94)}
+.ib[hidden]{display:none}
+#det{margin-top:10px;font-size:13px;color:var(--mut);min-height:20px;display:flex;align-items:center;gap:8px}
+#det b{color:var(--tx)}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--ok)}
+.plats{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none;margin:0 -16px;padding:2px 16px}
+.plats::-webkit-scrollbar{display:none}
+.plat{flex:none;font-size:13px;font-weight:600;color:#c3c9de;background:var(--panel);border:1px solid var(--line);padding:7px 12px;border-radius:99px}
+.seg{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;background:rgba(0,0,0,.3);padding:5px;border-radius:16px;border:1px solid var(--line)}
+.seg button{border:0;background:none;color:var(--mut);font:600 13px -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;padding:11px 2px;border-radius:12px;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:4px;transition:.2s}
+.seg button svg{width:20px;height:20px}
+.seg button.on{background:var(--g);color:#fff;box-shadow:0 6px 18px rgba(124,92,255,.4)}
+.seg button:active{transform:scale(.96)}
+.qs{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
+.qs[hidden]{display:none}
+.q{flex:1 0 28%;border:1.5px solid var(--line);background:var(--panel);color:var(--tx);border-radius:14px;padding:10px 6px;font:700 15px -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;cursor:pointer;text-align:center;transition:.15s}
+.q small{display:block;font-weight:500;color:var(--mut);font-size:11px;margin-top:1px}
+.q.on{border-color:var(--b);background:rgba(34,211,238,.12);box-shadow:0 0 0 3px rgba(34,211,238,.12)}
+.q:active{transform:scale(.95)}
+.sw{display:flex;align-items:center;justify-content:space-between;padding:12px 2px;border-top:1px solid var(--line);cursor:pointer;user-select:none}
+.sw:first-of-type{border-top:0;padding-top:2px}
+.sw div{font-size:15px;font-weight:600}
+.sw small{display:block;color:var(--mut);font-weight:400;font-size:12px}
+.sw input{display:none}
+.tg{flex:none;width:50px;height:30px;border-radius:99px;background:#2a2f42;position:relative;transition:.2s}
+.tg:after{content:"";position:absolute;top:3px;left:3px;width:24px;height:24px;border-radius:50%;background:#fff;transition:.2s;box-shadow:0 2px 6px rgba(0,0,0,.4)}
+.sw input:checked+.tg{background:var(--a)}
+.sw input:checked+.tg:after{transform:translateX(20px)}
+#go{width:100%;height:60px;border:0;border-radius:18px;background:var(--g);color:#fff;font:800 18px -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;letter-spacing:.2px;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:10px;box-shadow:0 14px 34px rgba(124,92,255,.5);transition:.15s;position:relative;overflow:hidden;margin-bottom:14px}
+#go:active{transform:scale(.97)}
+#go:disabled{opacity:.55;box-shadow:none}
+#go svg{width:22px;height:22px}
+#go:not(:disabled):before{content:"";position:absolute;top:0;left:-60%;width:40%;height:100%;background:linear-gradient(90deg,transparent,rgba(255,255,255,.35),transparent);transform:skewX(-20deg);animation:sh 3.2s infinite}
+@keyframes sh{to{left:140%}}
+.steps{display:flex;align-items:flex-start;margin:2px 0 14px}
+.stp{flex:1;text-align:center;font-size:11.5px;color:var(--mut);position:relative;font-weight:600}
+.stp i{display:grid;place-items:center;width:30px;height:30px;border-radius:50%;background:#1b1f2e;border:1.5px solid var(--line);margin:0 auto 6px;font-style:normal;font-size:13px;position:relative;z-index:1;transition:.3s}
+.stp:not(:last-child):after{content:"";position:absolute;top:15px;left:calc(50% + 18px);right:calc(-50% + 18px);height:2px;background:var(--line)}
+.stp.on i{border-color:var(--b);color:var(--b);box-shadow:0 0 0 4px rgba(34,211,238,.15)}
+.stp.on{color:var(--tx)}
+.stp.ok i{background:var(--ok);border-color:var(--ok);color:#04251a}
+.stp.ok:after{background:var(--ok)}
+.stp.on i.spin{animation:pulse 1.2s infinite}
+.stp.bad i{background:var(--bad);border-color:var(--bad);color:#fff}
+@keyframes pulse{50%{box-shadow:0 0 0 8px rgba(34,211,238,0)}}
+.bar{height:5px;border-radius:9px;background:rgba(255,255,255,.08);overflow:hidden;margin:0 0 12px}
+.bar b{display:block;height:100%;width:0;background:var(--g);border-radius:9px;transition:width .6s}
+.bar.ind b{width:35%;animation:ind 1.4s ease-in-out infinite}
+@keyframes ind{0%{margin-left:-35%}100%{margin-left:100%}}
+#st{font-size:14px;color:var(--mut);text-align:center;min-height:21px}
+#st.ok{color:var(--ok)}#st.bad{color:var(--bad)}
+#res{display:grid;gap:10px;margin-top:12px}
+.dl{display:flex;align-items:center;justify-content:center;gap:10px;text-decoration:none;background:var(--ok);color:#04251a;font-weight:800;font-size:16px;height:56px;border-radius:16px;padding:0 14px;box-shadow:0 10px 28px rgba(52,211,153,.35);word-break:break-all;line-height:1.1}
+.dl svg{flex:none;width:22px;height:22px}
+.dl:active{transform:scale(.97)}
+.hi{display:flex;align-items:center;gap:10px;padding:11px 0;border-top:1px solid var(--line);font-size:13.5px}
+.hi:first-child{border-top:0}
+.hi .ic{flex:none;width:30px;height:30px;border-radius:10px;display:grid;place-items:center;font-size:14px;background:var(--panel2)}
+.hi.done .ic{background:rgba(52,211,153,.15);color:var(--ok)}
+.hi.failed .ic{background:rgba(251,113,133,.15);color:var(--bad)}
+.hi.wait .ic{background:rgba(251,191,36,.15);color:var(--warn)}
+.hi span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#c9cfe4}
+.hi a,.hi button{flex:none;font:700 12px -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;color:var(--tx);background:var(--panel2);border:0;text-decoration:none;padding:7px 11px;border-radius:10px;cursor:pointer}
+.clr{background:none;border:0;color:var(--mut);font:600 12px -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;cursor:pointer;padding:0}
+details{color:var(--mut);font-size:13.5px}
+summary{cursor:pointer;font-weight:700;color:var(--tx);list-style:none;display:flex;justify-content:space-between;font-size:15px}
+summary::-webkit-details-marker{display:none}
+summary:after{content:"+";color:var(--mut);font-size:20px;line-height:1}
+details[open] summary:after{content:"\2212"}
+details ol{padding-left:20px;margin:12px 0 4px}
+details li{margin:6px 0}
+footer{text-align:center;color:#5d647c;font-size:12px;margin-top:20px}
+#toast{position:fixed;left:50%;bottom:calc(env(safe-area-inset-bottom) + 22px);transform:translate(-50%,30px);background:#1c2033;border:1px solid var(--line);color:var(--tx);padding:11px 18px;border-radius:14px;font-size:14px;font-weight:600;opacity:0;pointer-events:none;transition:.25s;z-index:9;max-width:90vw;text-align:center}
+#toast.show{opacity:1;transform:translate(-50%,0)}
+.hide{display:none!important}
 </style>
 </head>
 <body>
+<div class="bg"><i></i><i></i><i></i></div>
 <main>
-<h1>Video Grabber</h1>
-<p class="sub">No ads. Paste a link from TikTok, Instagram, Facebook, X, Reddit and 1000+ other sites.</p>
+<header>
+  <div class="brand"><div class="logo"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0l-5-5m5 5l5-5M4 20h16"/></svg></div>Video Grabber</div>
+  <div class="pill">No ads</div>
+</header>
+<h1>Download any video.<br><span>Zero ads.</span></h1>
+<p class="lead">Paste a link from TikTok, Facebook, Instagram, X and more. Pick a format and go.</p>
 
 <div class="card">
-  <label for="url">Video link</label>
-  <div class="row"><input id="url" type="url" inputmode="url" placeholder="https://..." autocomplete="off" autocapitalize="off"><button id="paste" type="button">Paste</button></div>
-
-  <label>Format</label>
-  <div class="chips" id="mode">
-    <div class="chip on" data-v="video">Video MP4</div>
-    <div class="chip" data-v="mp3">Audio MP3</div>
-    <div class="chip" data-v="m4a">Audio M4A</div>
+  <div class="lbl">Video link</div>
+  <div class="inp">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M10 13a5 5 0 007 0l3-3a5 5 0 00-7-7l-1 1"/><path d="M14 11a5 5 0 00-7 0l-3 3a5 5 0 007 7l1-1"/></svg>
+    <input id="url" type="url" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Paste video link here">
+    <button class="ib" id="clear" hidden aria-label="Clear">&#10005;</button>
+    <button class="ib" id="paste">Paste</button>
   </div>
+  <div id="det"></div>
+</div>
 
-  <label for="q">Quality (video)</label>
-  <select id="q"><option value="best">Best available</option><option value="2160">Up to 4K</option><option value="1440">Up to 1440p</option><option value="1080">Up to 1080p</option><option value="720">Up to 720p</option><option value="480">Up to 480p</option><option value="360">Up to 360p (small)</option></select>
+<div class="plats">
+  <span class="plat">TikTok</span><span class="plat">Facebook</span><span class="plat">Instagram</span><span class="plat">X / Twitter</span><span class="plat">YouTube</span><span class="plat">Reddit</span><span class="plat">+1000 more</span>
+</div>
+<div style="height:14px"></div>
 
-  <label class="tog"><input type="checkbox" id="thumb"> Also save thumbnail</label>
-  <label class="tog"><input type="checkbox" id="subs"> Also save subtitles (EN/AR if any)</label>
+<div class="card">
+  <div class="lbl">Format</div>
+  <div class="seg" id="mode">
+    <button class="on" data-v="video"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M10 9.5l4.5 2.5-4.5 2.5z" fill="currentColor"/></svg>Video</button>
+    <button data-v="mp3"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/></svg>MP3</button>
+    <button data-v="m4a"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 12h2M7 7v10M11 4v16M15 8v8M19 10v4"/></svg>M4A</button>
+  </div>
+  <div class="qs" id="qs"></div>
+</div>
 
-  <button class="pri" id="go">Download</button>
-  <div class="st" id="st"></div>
+<div class="card">
+  <div class="lbl">Extras</div>
+  <label class="sw"><div>Save thumbnail<small>Cover image as a separate file</small></div><input type="checkbox" id="thumb"><span class="tg"></span></label>
+  <label class="sw"><div>Subtitles<small>English captions if the video has them</small></div><input type="checkbox" id="subs"><span class="tg"></span></label>
+</div>
+
+<button id="go"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0l-5-5m5 5l5-5M4 20h16"/></svg><span>Download</span></button>
+
+<div class="card hide" id="prog">
+  <div class="steps" id="steps">
+    <div class="stp" data-s="1"><i>1</i>Submit</div>
+    <div class="stp" data-s="2"><i>2</i>Processing</div>
+    <div class="stp" data-s="3"><i>3</i>Ready</div>
+  </div>
+  <div class="bar ind" id="bar"><b></b></div>
+  <div id="st"></div>
   <div id="res"></div>
 </div>
 
-<div class="card">
-  <b>How it works</b>
-  <ol>
-    <li>Tap Download. GitHub opens with the request filled in.</li>
-    <li>Tap <b>Create</b> (green button) (you must be logged in to GitHub).</li>
-    <li>Come back here. The download button appears in about 1 minute.</li>
-  </ol>
-  <small>Files are kept 3 days, then deleted. Only the repo owner can start downloads. Private or login-only videos will not work.</small>
+<div class="card hide" id="histc">
+  <div class="lbl"><span>Recent</span><button class="clr" id="hclr">Clear</button></div>
+  <div id="hist"></div>
 </div>
 
-<div class="card hist" id="histc" style="display:none"><b>Recent</b><div id="hist"></div></div>
+<div class="card">
+  <details>
+    <summary>How it works</summary>
+    <ol>
+      <li>Paste a link and choose a format.</li>
+      <li>Tap Download. GitHub opens with the request filled in.</li>
+      <li>Tap the green <b>Create</b> button once (signed in as the owner).</li>
+      <li>Come back here. In about a minute a Download button appears.</li>
+    </ol>
+    <p>Files are removed after 3 days. Private or login-only videos can't be fetched.</p>
+  </details>
+</div>
+<footer>Video Grabber &middot; runs on GitHub Actions &middot; no tracking, no ads</footer>
 </main>
+<div id="toast"></div>
+
 <script>
 const OWNER="ahmed0088", REPO="video-grabber";
 const $=id=>document.getElementById(id);
-let mode="video", timer=null;
-document.querySelectorAll("#mode .chip").forEach(c=>c.onclick=()=>{
-  document.querySelectorAll("#mode .chip").forEach(x=>x.classList.remove("on"));
-  c.classList.add("on");mode=c.dataset.v;$("q").disabled=mode!=="video";
-});
-$("paste").onclick=async()=>{try{$("url").value=extract(await navigator.clipboard.readText())}catch(e){$("st").textContent="Paste blocked by browser, long-press the box and paste.";$("st").className="st mut"}};
+let mode="video", timer=null, quality="best";
+const QS=[["best","Best","Auto"],["2160","4K","Ultra HD"],["1080","1080p","Full HD"],["720","720p","HD"],["480","480p","Data saver"],["360","360p","Smallest"]];
+const NAMES=[["tiktok.com","TikTok"],["facebook.com","Facebook"],["fb.watch","Facebook"],["instagram.com","Instagram"],["twitter.com","X"],["x.com","X"],["youtube.com","YouTube"],["youtu.be","YouTube"],["reddit.com","Reddit"],["vimeo.com","Vimeo"],["twitch.tv","Twitch"],["pinterest.","Pinterest"],["snapchat.com","Snapchat"],["dailymotion.com","Dailymotion"]];
+function toast(t){const e=$("toast");e.textContent=t;e.classList.add("show");clearTimeout(toast.t);toast.t=setTimeout(()=>e.classList.remove("show"),2200)}
 function extract(t){const m=(t||"").match(/https?:\/\/[^\s]+/);return m?m[0]:(t||"").trim()}
+function hostOf(u){try{return new URL(u).hostname.replace(/^www\./,"")}catch(e){return""}}
+function nameOf(u){const h=hostOf(u);const n=NAMES.find(x=>h.includes(x[0]));return n?n[1]:h}
+function renderQs(){
+  const box=$("qs");box.innerHTML="";box.hidden=mode!=="video";
+  QS.forEach(q=>{const b=document.createElement("button");b.className="q"+(q[0]===quality?" on":"");b.innerHTML=q[1]+"<small>"+q[2]+"</small>";b.onclick=()=>{quality=q[0];renderQs()};box.appendChild(b)});
+}
+document.querySelectorAll("#mode button").forEach(c=>c.onclick=()=>{
+  document.querySelectorAll("#mode button").forEach(x=>x.classList.remove("on"));
+  c.classList.add("on");mode=c.dataset.v;renderQs();
+});
+function detect(){
+  const v=$("url").value.trim();$("clear").hidden=!v;$("paste").hidden=!!v;
+  const u=extract(v);
+  if(!v){$("det").innerHTML="";return}
+  if(/^https?:\/\/\S+\.\S+/.test(u))$("det").innerHTML='<span class="dot"></span>Detected <b>'+nameOf(u).replace(/[<>&]/g,"")+"</b>";
+  else $("det").innerHTML='<span class="dot" style="background:var(--warn)"></span>Link needs to start with http';
+}
+$("url").addEventListener("input",detect);
+$("clear").onclick=()=>{$("url").value="";detect();$("url").focus()};
+$("paste").onclick=async()=>{
+  try{const t=await navigator.clipboard.readText();if(!t)throw 0;$("url").value=extract(t);detect();toast("Pasted")}
+  catch(e){$("url").focus();toast("Long-press the box and tap Paste")}
+};
+$("url").addEventListener("paste",()=>setTimeout(()=>{$("url").value=extract($("url").value);detect()},0));
 function hist(){try{return JSON.parse(localStorage.vg||"[]")}catch(e){return[]}}
 function saveHist(h){localStorage.vg=JSON.stringify(h.slice(0,10))}
 function renderHist(){
-  const h=hist();$("histc").style.display=h.length?"block":"none";
+  const h=hist();$("histc").classList.toggle("hide",!h.length);
   $("hist").innerHTML="";
-  h.forEach(j=>{const d=document.createElement("div");
-    d.textContent=(j.state==="done"?"Done: ":j.state==="failed"?"Failed: ":"Waiting: ")+j.url;
-    if(j.link){const a=document.createElement("a");a.href=j.link;a.textContent="  [open]";a.style.color="var(--ok)";d.appendChild(a)}
+  h.forEach(j=>{const d=document.createElement("div");d.className="hi "+(j.state||"wait");
+    const ic=document.createElement("div");ic.className="ic";ic.textContent=j.state==="done"?"\u2713":j.state==="failed"?"!":"\u2026";
+    const s=document.createElement("span");s.textContent=nameOf(j.url)+" \u00b7 "+j.url.replace(/^https?:\/\/(www\.)?/,"");
+    d.append(ic,s);
+    if(j.link){const a=document.createElement("a");a.href=j.link;a.textContent="Get";d.appendChild(a)}
+    else{const b=document.createElement("button");b.textContent="Retry";b.onclick=()=>{$("url").value=j.url;detect();scrollTo({top:0,behavior:"smooth"})};d.appendChild(b)}
     $("hist").appendChild(d)});
 }
-function setSt(t,c){$("st").textContent=t;$("st").className="st "+(c||"mut")}
+$("hclr").onclick=()=>{localStorage.vg="[]";renderHist();toast("History cleared")};
+function setSt(t,c){$("st").textContent=t;$("st").className=c||""}
+function step(n,state){
+  document.querySelectorAll(".stp").forEach(e=>{const s=+e.dataset.s;e.className="stp"+(s<n?" ok":s===n?(state==="bad"?" bad":state==="ok"?" ok":" on"):"");
+    const i=e.querySelector("i");i.className=(s===n&&!state)?"spin":"";i.textContent=(s<n||(s===n&&state==="ok"))?"\u2713":(s===n&&state==="bad")?"!":s});
+  const bar=$("bar");
+  if(state==="ok"){bar.className="bar";bar.firstElementChild.style.width="100%"}
+  else if(state==="bad"){bar.className="bar";bar.firstElementChild.style.width="100%";bar.firstElementChild.style.background="var(--bad)"}
+  else{bar.className="bar ind";bar.firstElementChild.style.width="";bar.firstElementChild.style.background=""}
+}
 $("go").onclick=()=>{
   const url=extract($("url").value);
-  if(!/^https?:\/\/\S+$/.test(url)){setSt("Enter a valid link starting with http","bad");return}
+  if(!/^https?:\/\/\S+$/.test(url)){$("prog").classList.remove("hide");step(1,"bad");setSt("Enter a valid link starting with http","bad");$("url").focus();return}
   const id=Math.random().toString(36).slice(2,8);
-  let host="";try{host=new URL(url).hostname.replace(/^www\./,"")}catch(e){}
-  const body=["url: "+url,"mode: "+mode,"quality: "+$("q").value,"thumb: "+($("thumb").checked?"yes":"no"),"subs: "+($("subs").checked?"yes":"no")].join("\n");
+  const host=hostOf(url);
+  const body=["url: "+url,"mode: "+mode,"quality: "+quality,"thumb: "+($("thumb").checked?"yes":"no"),"subs: "+($("subs").checked?"yes":"no")].join("\n");
   const gh="https://github.com/"+OWNER+"/"+REPO+"/issues/new?title="+encodeURIComponent("dl-"+id+": "+host)+"&body="+encodeURIComponent(body);
   const h=hist();h.unshift({id,url,state:"wait",t:Date.now()});saveHist(h);renderHist();
-  $("res").innerHTML="";
-  setSt("Opening GitHub... tap the green Create button there, then come back.","mut");
+  $("res").innerHTML="";$("prog").classList.remove("hide");
+  step(1);setSt("GitHub is opening. Tap the green Create button, then come back.");
+  $("prog").scrollIntoView({behavior:"smooth",block:"center"});
   window.open(gh,"_blank")||(location.href=gh);
   poll(id);
 };
@@ -110,35 +261,40 @@ async function api(p){const r=await fetch("https://api.github.com/repos/"+OWNER+
 function poll(id){
   clearInterval(timer);let n=0;
   const tick=async()=>{
-    n++;if(n>150){clearInterval(timer);setSt("Timed out waiting. Check the issues tab on GitHub.","bad");return}
+    n++;if(n>150){clearInterval(timer);step(2,"bad");setSt("Timed out. Check the Issues tab on GitHub.","bad");return}
     try{
       const list=await api("/issues?state=all&per_page=15");
       const it=list.find(i=>i.title.startsWith("dl-"+id+":"));
-      if(!it){setSt("Waiting for you to submit the issue on GitHub...","mut");return}
-      if(it.state!=="closed"){setSt("Downloading on the server... (usually under a minute)","mut");return}
+      if(!it){step(1);setSt("Waiting for you to tap Create on GitHub...");return}
+      if(it.state!=="closed"){step(2);setSt("Downloading on the server. Usually under a minute.");return}
       const cs=await api("/issues/"+it.number+"/comments");
       const c=cs.map(x=>x.body).find(b=>/^(DONE|FAILED)/.test(b));
-      if(!c){setSt("Finishing...","mut");return}
+      if(!c){step(2);setSt("Finishing up...");return}
       clearInterval(timer);
       const h=hist();const j=h.find(x=>x.id===id);
       if(c.startsWith("DONE")){
         const links=[...c.matchAll(/^FILE: (\S+)/gm)].map(m=>m[1]);
-        setSt("Ready.","ok");
+        step(3,"ok");setSt("Your file is ready.","ok");
         $("res").innerHTML="";
-        links.forEach(l=>{const a=document.createElement("a");a.className="dl";a.href=l;a.textContent="Download "+decodeURIComponent(l.split("/").pop());$("res").appendChild(a)});
+        links.forEach(l=>{const a=document.createElement("a");a.className="dl";a.href=l;
+          a.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0l-5-5m5 5l5-5M4 20h16"/></svg>';
+          const t=document.createElement("span");t.textContent="Download "+decodeURIComponent(l.split("/").pop());a.appendChild(t);$("res").appendChild(a)});
         if(j){j.state="done";j.link=links[0]}
+        if(navigator.vibrate)navigator.vibrate(80);
       }else{
-        setSt("Failed. This link can't be fetched (private, login-only or blocked).","bad");
+        step(2,"bad");setSt("Failed. This link can't be fetched (private, login-only or blocked).","bad");
         if(j)j.state="failed";
       }
       saveHist(h);renderHist();
-    }catch(e){setSt("Checking... ("+e.message+")","mut")}
+    }catch(e){setSt("Checking... ("+e.message+")")}
   };
   timer=setInterval(tick,6000);tick();
 }
-renderHist();
-const p=new URLSearchParams(location.search).get("u")||new URLSearchParams(location.search).get("text");
-if(p)$("url").value=extract(p);
+renderQs();renderHist();
+const sp=new URLSearchParams(location.search);
+const p=sp.get("u")||sp.get("text");
+if(p){$("url").value=extract(p);}
+detect();
 </script>
 </body>
 </html>
