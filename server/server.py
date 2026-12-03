@@ -116,6 +116,89 @@ def run_job(jid, url, mode, q, thumb, subs):
     except Exception as e:
         job.update(state="failed", error=str(e)[:200])
 
+MAXUP = int(os.environ.get("VG_MAXUP_MB", "250")) * 1048576
+AUDIO_EXT = (".mp3", ".m4a", ".aac", ".wav", ".ogg", ".opus", ".flac", ".weba")
+OPS = ("cut", "convert", "audio", "gif", "compress", "mute")
+FORMATS = ("mp4", "webm", "mp3", "m4a", "wav", "gif")
+
+def num(v, default=None):
+    try:
+        x = float(v)
+        return x if 0 <= x < 86400 else default
+    except Exception:
+        return default
+
+def has_video(path):
+    p = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=codec_type", "-of", "csv=p=0", path],
+                       capture_output=True, text=True, timeout=30)
+    return "video" in p.stdout
+
+def ffmpeg_cmd(src, out, op, fmt, start, end, vid):
+    c = ["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-nostdin"]
+    if op == "cut":
+        if start: c += ["-ss", "%.3f" % start]
+        if end: c += ["-to", "%.3f" % end]
+    c += ["-i", src]
+    if op in ("cut", "convert", "compress", "mute") and fmt in ("mp4", "webm") and vid:
+        vf = ["-vf", "scale='min(1280,iw)':-2"] if op == "compress" else []
+        crf = "30" if op == "compress" else "23"
+        if fmt == "webm":
+            c += vf + ["-c:v", "libvpx-vp9", "-crf", crf, "-b:v", "0", "-deadline", "realtime", "-cpu-used", "8"]
+            c += ["-an"] if op == "mute" else ["-c:a", "libopus"]
+        else:
+            c += vf + ["-c:v", "libx264", "-preset", "veryfast", "-crf", crf, "-pix_fmt", "yuv420p", "-movflags", "+faststart"]
+            c += ["-an"] if op == "mute" else ["-c:a", "aac", "-b:a", "160k"]
+    elif fmt == "gif":
+        c += ["-vf", "fps=12,scale=480:-2:flags=lanczos,split[a][b];[a]palettegen[p];[b][p]paletteuse", "-loop", "0"]
+    elif fmt == "mp3":
+        c += ["-vn", "-c:a", "libmp3lame", "-q:a", "2"]
+    elif fmt == "m4a":
+        c += ["-vn", "-c:a", "aac", "-b:a", "192k"]
+    elif fmt == "wav":
+        c += ["-vn", "-c:a", "pcm_s16le"]
+    return c + [out]
+
+def run_proc(jid, src_kind, src, op, fmt, start, end, name_hint):
+    job = JOBS[jid]
+    d = os.path.join(TMP, jid)
+    os.makedirs(os.path.join(d, "_in"), exist_ok=True)
+    try:
+        with SLOTS:
+            job["state"] = "working"
+            if src_kind == "url":
+                p = subprocess.run(["yt-dlp", "--no-playlist", "--no-warnings", "--no-progress", "--max-filesize", "%dM" % MAXMB,
+                                    "--socket-timeout", "20", "--retries", "3", "-f", "bv*[height<=1080][vcodec^=avc1]+ba[ext=m4a]/bv*[height<=1080]+ba/b[height<=1080]/b",
+                                    "--merge-output-format", "mp4", "-o", os.path.join(d, "_in", "%(title).200B.%(ext)s"), "--", src],
+                                   capture_output=True, text=True, timeout=600)
+                fs = [f for f in glob.glob(os.path.join(d, "_in", "*")) if not f.endswith((".part", ".ytdl"))]
+                if p.returncode != 0 or not fs:
+                    job.update(state="failed", error=((p.stderr or "").strip().splitlines() or ["Download failed"])[-1][:300]); return
+                src = fs[0]; name_hint = os.path.basename(src).rsplit(".", 1)[0]
+            vid = has_video(src)
+            if op == "audio":
+                fmt = fmt if fmt in ("mp3", "m4a", "wav") else "mp3"
+            elif op == "gif":
+                fmt = "gif"
+            elif not fmt:
+                fmt = "mp4" if vid else "m4a"
+            if not vid and fmt in ("mp4", "webm", "gif"):
+                if fmt == "gif":
+                    job.update(state="failed", error="This file has no video"); return
+                fmt = "m4a"
+            suffix = {"cut": " (cut)", "audio": "", "gif": "", "compress": " (small)", "mute": " (muted)", "convert": ""}[op]
+            base = clean_name(name_hint, "") + suffix
+            out = os.path.join(d, "%s.%s" % (base, fmt))
+            p = subprocess.run(ffmpeg_cmd(src, out, op, fmt, start, end, vid), capture_output=True, text=True, timeout=900)
+        if p.returncode != 0 or not os.path.isfile(out) or os.path.getsize(out) == 0:
+            err = (p.stderr or "").strip().splitlines()[-1:] or ["Processing failed"]
+            job.update(state="failed", error=err[0][:300]); return
+        job["files"] = [{"name": os.path.basename(out), "size": os.path.getsize(out)}]
+        job["state"] = "done"
+    except subprocess.TimeoutExpired:
+        job.update(state="failed", error="Timed out")
+    except Exception as e:
+        job.update(state="failed", error=str(e)[:200])
+
 def cleaner():
     while True:
         time.sleep(60)
@@ -201,6 +284,11 @@ class H(BaseHTTPRequestHandler):
         self.js(404, {"error": "Not found"})
     def do_POST(self):
         u = urlparse(self.path)
+        if u.path == "/api/upload":
+            return self.upload(parse_qs(u.query))
+        if u.path == "/api/process":
+            return self.process()
+        u = urlparse(self.path)
         if u.path != "/api/prepare":
             return self.js(404, {"error": "Not found"})
         try:
@@ -219,6 +307,69 @@ class H(BaseHTTPRequestHandler):
         jid = uuid.uuid4().hex[:12]
         JOBS[jid] = {"state": "queued", "t": time.time()}
         threading.Thread(target=run_job, args=(jid, url, mode, q, bool(body.get("thumb")), bool(body.get("subs"))), daemon=True).start()
+        self.js(200, {"id": jid})
+
+    def upload(self, qs):
+        if not origin_ok(self.headers.get("Origin", "")):
+            return self.js(403, {"error": "Not allowed"})
+        try:
+            n = int(self.headers.get("Content-Length", "0"))
+        except Exception:
+            n = 0
+        if n <= 0 or n > MAXUP:
+            return self.js(413, {"error": "File too big (max %d MB)" % (MAXUP // 1048576)})
+        if not rate_ok(self.ip(), 12, 600):
+            return self.js(429, {"error": "Too many requests, wait a few minutes"})
+        name = os.path.basename((qs.get("name") or ["file"])[0])[:120]
+        ext = os.path.splitext(name)[1].lower()
+        ext = ext if re.match(r"^\.[a-z0-9]{1,5}$", ext) else ".bin"
+        uid = uuid.uuid4().hex[:12]
+        d = os.path.join(TMP, uid); os.makedirs(d, exist_ok=True)
+        path = os.path.join(d, "in" + ext)
+        got = 0
+        with open(path, "wb") as f:
+            while got < n:
+                b = self.rfile.read(min(262144, n - got))
+                if not b: break
+                f.write(b); got += len(b)
+        if got != n:
+            shutil.rmtree(d, ignore_errors=True)
+            return self.js(400, {"error": "Upload interrupted"})
+        JOBS[uid] = {"state": "upload", "t": time.time(), "path": path, "name": os.path.splitext(name)[0]}
+        self.js(200, {"id": uid})
+    def process(self):
+        try:
+            n = int(self.headers.get("Content-Length", "0"))
+            if n > 4096: raise ValueError
+            body = json.loads(self.rfile.read(n) or b"{}")
+        except Exception:
+            return self.js(400, {"error": "Bad request"})
+        if not origin_ok(self.headers.get("Origin", "")):
+            return self.js(403, {"error": "Not allowed"})
+        op = body.get("op"); fmt = body.get("format") or None
+        if op not in OPS or (fmt and fmt not in FORMATS):
+            return self.js(400, {"error": "Bad options"})
+        start = num(body.get("start"), 0) or 0; end = num(body.get("end"))
+        if end is not None and end <= start:
+            return self.js(400, {"error": "End must be after start"})
+        if op == "cut" and not start and not end:
+            return self.js(400, {"error": "Set a start or an end time"})
+        if not rate_ok(self.ip()):
+            return self.js(429, {"error": "Too many requests, wait a few minutes"})
+        up = str(body.get("upload", ""))
+        if up:
+            j = JOBS.get(up)
+            if not re.match(r"^[a-f0-9]{12}$", up) or not j or j.get("state") != "upload":
+                return self.js(404, {"error": "Upload expired, pick the file again"})
+            kind, src, hint = "file", j["path"], j.get("name", "video")
+        else:
+            url = str(body.get("url", "")).strip()
+            if not safe_url(url):
+                return self.js(400, {"error": "Invalid link"})
+            kind, src, hint = "url", url, "video"
+        jid = uuid.uuid4().hex[:12]
+        JOBS[jid] = {"state": "queued", "t": time.time()}
+        threading.Thread(target=run_proc, args=(jid, kind, src, op, fmt, start, end, hint), daemon=True).start()
         self.js(200, {"id": jid})
 
 if __name__ == "__main__":
