@@ -28,7 +28,7 @@
   <p class="lbl">2. Source</p>
   <div class="seg" id="src"><button data-v="file" class="on">From my phone</button><button data-v="url">From a link</button></div>
   <div id="boxFile" style="margin-top:12px">
-    <label class="pick" id="pick"><b>Choose video or audio</b>Photos, Files or recordings. Up to 250 MB<input id="file" type="file" accept="video/*,audio/*,.mp4,.mov,.m4v,.webm,.mkv,.mp3,.m4a,.wav,.aac,.ogg,.opus,.flac,.avi"></label>
+    <label class="pick" id="pick"><span id="pickT"><b>Choose video or audio</b>Photos, Files or recordings. Up to 250 MB</span><input id="file" type="file" accept="video/*,audio/*,.mp4,.mov,.m4v,.webm,.mkv,.mp3,.m4a,.wav,.aac,.ogg,.opus,.flac,.avi"></label>
     <div id="pv" class="hide" style="margin-top:12px"></div>
   </div>
   <div id="boxUrl" class="hide" style="margin-top:12px"><input id="url" type="url" inputmode="url" autocapitalize="off" autocorrect="off" placeholder="Paste a TikTok, Facebook, X, Reddit... link"></div>
@@ -91,7 +91,7 @@ $("setE").onclick=function(){if(pv){$("te").value=s2p(pv.currentTime);syncFromTe
 $("file").onchange=function(){
   var f=this.files[0];if(!f)return;localFile=f;
   if(objUrl)URL.revokeObjectURL(objUrl);objUrl=URL.createObjectURL(f);
-  $("pick").innerHTML="<b>"+VG.esc(f.name)+"</b>"+VG.fmtSize(f.size)+" (tap to change)";
+  $("pickT").innerHTML="<b>"+VG.esc(f.name)+"</b>"+VG.fmtSize(f.size)+" (tap to change)";
   var isAudio=/^audio\//.test(f.type)||/\.(mp3|m4a|wav|aac|ogg|opus|flac)$/i.test(f.name);
   var el=document.createElement(isAudio?"audio":"video");el.controls=true;el.playsInline=true;el.preload="metadata";el.src=objUrl;
   $("pv").innerHTML="";$("pv").appendChild(el);$("pv").classList.remove("hide");pv=el;duration=0;showRange();
