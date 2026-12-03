@@ -54,6 +54,36 @@ def fmt_args(mode, q):
         f = "bv*[vcodec^=avc1]+ba[ext=m4a]/bv*+ba/b"
     return ["-f", f, "--merge-output-format", "mp4", "-S", "res,vcodec:h264"] if not h else ["-f", f, "--merge-output-format", "mp4"]
 
+import unicodedata
+def clean_name(title, url=""):
+    t = re.sub(r"https?://\S+", " ", title or "")
+    t = re.sub(r"[#@]\S+", " ", t)
+    t = re.sub(r"\b\d{6,}\b", " ", t).replace("_", " ")
+    t = "".join(c if (unicodedata.category(c)[0] in "LNM" or c in " -_'") else " " for c in t)
+    t = re.sub(r"\s+", " ", t).strip(" -_'")
+    if len(t) > 50:
+        cut = t[:50]
+        t = (cut.rsplit(" ", 1)[0] if " " in cut else cut).strip(" -_'")
+    if not t:
+        host = (urlparse(url).hostname or "video").lower().replace("www.", "").split(".")[0]
+        t = host.capitalize() + " video"
+    return t
+
+def tidy_files(d, files, url):
+    main = next((f for f in files if f.endswith((".mp4", ".mp3", ".m4a"))), files[0])
+    stem = os.path.basename(main).rsplit(".", 1)[0]
+    base = clean_name(stem, url)
+    out = []
+    for f in files:
+        n = os.path.basename(f)
+        new = base + n[len(stem):] if n.startswith(stem) else base + "." + n.rsplit(".", 1)[-1]
+        dst = os.path.join(d, new)
+        if dst != f:
+            if os.path.exists(dst): dst = os.path.join(d, "%s (2)%s" % (base, new[len(base):]))
+            os.rename(f, dst)
+        out.append(dst)
+    return out
+
 def run_job(jid, url, mode, q, thumb, subs):
     job = JOBS[jid]
     d = os.path.join(TMP, jid)
@@ -61,9 +91,9 @@ def run_job(jid, url, mode, q, thumb, subs):
     try:
         with SLOTS:
             job["state"] = "working"
-            cmd = ["yt-dlp", "--no-playlist", "--no-warnings", "--no-progress", "--restrict-filenames",
+            cmd = ["yt-dlp", "--no-playlist", "--no-warnings", "--no-progress",
                    "--max-filesize", "%dM" % MAXMB, "--socket-timeout", "20", "--retries", "3",
-                   "-o", os.path.join(d, "%(title).80B [%(id)s].%(ext)s")]
+                   "-o", os.path.join(d, "%(title).200B.%(ext)s")]
             cmd += fmt_args(mode, q)
             if thumb:
                 cmd += ["--write-thumbnail", "--convert-thumbnails", "jpg"]
@@ -76,6 +106,7 @@ def run_job(jid, url, mode, q, thumb, subs):
             err = (p.stderr or "").strip().splitlines()[-1:] or ["failed"]
             job.update(state="failed", error=err[0][:300])
             return
+        files = tidy_files(d, files, url)
         # main file first
         files.sort(key=lambda f: (0 if f.endswith((".mp4", ".mp3", ".m4a")) else 1, f))
         job["files"] = [{"name": os.path.basename(f), "size": os.path.getsize(f)} for f in files]
