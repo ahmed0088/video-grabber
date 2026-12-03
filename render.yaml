@@ -1,0 +1,9 @@
+services:
+  - type: web
+    name: video-grabber-api
+    runtime: docker
+    plan: free
+    dockerfilePath: ./server/Dockerfile
+    dockerContext: ./server
+    healthCheckPath: /health
+    autoDeploy: true
