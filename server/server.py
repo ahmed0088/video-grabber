@@ -64,6 +64,9 @@ def clean_name(title, url=""):
     if len(t) > 50:
         cut = t[:50]
         t = (cut.rsplit(" ", 1)[0] if " " in cut else cut).strip(" -_'")
+    if len([c for c in t if c.isalpha()]) > 3 and t == t.upper():
+        t = re.sub(r"(^|[\s(-])([a-z])", lambda m: m.group(1) + m.group(2).upper(), t.lower())
+        t = re.sub(r"\bi\b", "I", t)
     if not t:
         host = (urlparse(url).hostname or "video").lower().replace("www.", "").split(".")[0]
         t = host.capitalize() + " video"
