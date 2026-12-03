@@ -15,7 +15,7 @@ h1 span{background:var(--g);-webkit-background-clip:text;background-clip:text;co
 .lead{color:var(--mut);margin:0 0 18px;font-size:15px}
 .card{background:var(--panel);border:1px solid var(--line);border-radius:22px;padding:16px;margin-bottom:14px;-webkit-backdrop-filter:blur(18px);backdrop-filter:blur(18px)}
 .lbl{font-size:12px;font-weight:700;letter-spacing:.9px;text-transform:uppercase;color:var(--mut);margin:0 0 10px;display:flex;justify-content:space-between;align-items:center}
-.chips{display:flex;gap:8px;overflow-x:auto;padding-bottom:2px;scrollbar-width:none}.chips::-webkit-scrollbar{display:none}
+.chips{display:flex;flex-wrap:wrap;gap:8px}.chips::-webkit-scrollbar{display:none}
 .chip{flex:0 0 auto;background:rgba(255,255,255,.06);border:1.5px solid var(--line);color:var(--tx);border-radius:14px;padding:10px 14px;font:600 14px -apple-system,system-ui,sans-serif;cursor:pointer;white-space:nowrap}
 .chip.on{background:rgba(124,92,255,.22);border-color:var(--a);box-shadow:0 0 0 3px rgba(124,92,255,.18)}
 .seg{display:flex;background:rgba(0,0,0,.35);border-radius:14px;padding:4px;gap:4px}

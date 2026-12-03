@@ -44,6 +44,7 @@ h1 span{background:var(--g);-webkit-background-clip:text;background-clip:text;co
 .ib{flex:none;height:42px;min-width:42px;padding:0 12px;border-radius:12px;border:0;background:var(--panel2);color:var(--tx);font:600 14px -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:6px;transition:.15s}
 .ib:active{transform:scale(.94)}
 .ib[hidden]{display:none}
+#det:empty{display:none}
 #det{margin-top:10px;font-size:13px;color:var(--mut);min-height:20px;display:flex;align-items:center;gap:8px}
 #det b{color:var(--tx)}
 .dot{width:8px;height:8px;border-radius:50%;background:var(--ok)}
@@ -94,7 +95,13 @@ h1 span{background:var(--g);-webkit-background-clip:text;background-clip:text;co
 #st{font-size:14px;color:var(--mut);text-align:center;min-height:21px}
 #st.ok{color:var(--ok)}#st.bad{color:var(--bad)}
 #res{display:grid;gap:10px;margin-top:12px}
-.dl{display:flex;align-items:center;justify-content:center;gap:10px;text-decoration:none;background:var(--ok);color:#04251a;font-weight:800;font-size:16px;height:56px;border-radius:16px;padding:0 14px;box-shadow:0 10px 28px rgba(52,211,153,.35);word-break:break-all;line-height:1.1}
+.dl{display:flex;align-items:center;justify-content:flex-start;gap:12px;text-decoration:none;background:var(--ok);color:#04251a;font-weight:800;font-size:16px;min-height:60px;border-radius:16px;padding:10px 16px;box-shadow:0 10px 28px rgba(52,211,153,.35);line-height:1.2;text-align:left}
+.dl .nm{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.dl .nm b{font-size:16px}
+.dl .nm small{font-size:13.5px;font-weight:600;opacity:.8;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow-wrap:break-word;word-break:normal}
+.dl .nm em{font-style:normal;font-size:12.5px;font-weight:700;opacity:.7}
+.dl.x{background:var(--panel2);color:var(--tx);box-shadow:none;border:1.5px solid var(--line);min-height:50px}
+.dl.x .nm small{opacity:.6;-webkit-line-clamp:1}
 .dl svg{flex:none;width:22px;height:22px}
 .dl:active{transform:scale(.97)}
 .hi{display:flex;align-items:center;gap:10px;padding:11px 0;border-top:1px solid var(--line);font-size:13.5px}
@@ -122,7 +129,7 @@ footer{text-align:center;color:#5d647c;font-size:12px;margin-top:20px}
 #pv img{width:64px;height:64px;border-radius:10px;object-fit:cover;background:#1b1f2e;flex:none}
 #pv div{min-width:0;font-size:13px;color:var(--mut)}
 #pv b{display:block;color:var(--tx);font-size:14px;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
-.sv{display:flex;align-items:center;justify-content:center;gap:10px;border:1.5px solid var(--line);background:var(--panel2);color:var(--tx);font:700 15px -apple-system,system-ui,sans-serif;height:50px;border-radius:14px;cursor:pointer}
+.sv{display:flex;align-items:center;justify-content:center;gap:10px;border:1.5px solid var(--line);background:var(--panel2);color:var(--tx);font:700 15px -apple-system,system-ui,"Segoe UI",Roboto,sans-serif;text-decoration:none;min-height:50px;padding:0 14px;text-align:center;border-radius:14px;cursor:pointer}
 #inst{display:none;position:fixed;left:16px;right:16px;bottom:calc(env(safe-area-inset-bottom) + 16px);z-index:8;background:#1c2033;border:1px solid var(--line);border-radius:18px;padding:14px 16px;box-shadow:0 10px 40px rgba(0,0,0,.6);font-size:14px;color:var(--tx)}
 #inst.on{display:block}
 #inst .r{display:flex;gap:8px;margin-top:10px}
@@ -274,10 +281,25 @@ function startFallback(url,id){
   window.open(gh,"_blank")||(location.href=gh);
   poll(id);
 }
+function prettyName(n){
+  let t=n.replace(/ \[[^\]]+\]/,"").replace(/\.[^.]+$/,"");
+  const letters=t.replace(/[^A-Za-z]/g,"");
+  if(letters.length>3&&letters===letters.toUpperCase())t=t.toLowerCase().replace(/(^|[\s(-])([a-z])/g,(m,p,c)=>p+c.toUpperCase()).replace(/\bi\b/g,"I").replace(/\bI'([a-z])/g,"I'$1");
+  return t;
+}
+function fmtSize(b){return b>=1048576?(b/1048576).toFixed(1)+" MB":Math.max(1,Math.round(b/1024))+" KB"}
 function fileLink(jid,i,f){
-  const a=document.createElement("a");a.className="dl";a.href=API+"/api/file/"+jid+"/"+i;a.setAttribute("download",f.name);
+  const ext=f.name.split(".").pop().toLowerCase();
+  const kinds={mp4:"Video",webm:"Video",mkv:"Video",mp3:"Audio",m4a:"Audio",jpg:"Thumbnail",jpeg:"Thumbnail",png:"Thumbnail",webp:"Thumbnail",vtt:"Subtitles",srt:"Subtitles"};
+  const kind=kinds[ext]||ext.toUpperCase();
+  const main=(kind==="Video"||kind==="Audio")&&!$("res").querySelector("a.dl");
+  const a=document.createElement("a");a.className=main?"dl":"dl x";a.href=API+"/api/file/"+jid+"/"+i;a.setAttribute("download",f.name);
   a.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0l-5-5m5 5l5-5M4 20h16"/></svg>';
-  const t=document.createElement("span");t.textContent=(i===0?"Save ":"")+f.name.replace(/ \[[^\]]+\]/,"").slice(0,40)+" ("+(f.size/1048576).toFixed(1)+" MB)";a.appendChild(t);return a;
+  const t=document.createElement("span");t.className="nm";
+  const b=document.createElement("b");b.textContent=main?"Save "+kind.toLowerCase():kind;
+  t.appendChild(b);
+  if(main){const sm=document.createElement("small");sm.textContent=prettyName(f.name);t.appendChild(sm)}
+  const em=document.createElement("em");em.textContent=ext.toUpperCase()+" \u00b7 "+fmtSize(f.size);t.appendChild(em);a.appendChild(t);return a;
 }
 async function shareFile(jid,f,btn){
   btn.textContent="Preparing...";
@@ -316,11 +338,12 @@ async function runApi(url,id){
       }
       clearInterval(timer);step(3,"ok");setSt("Ready. Your download should start by itself.","ok");
       $("res").innerHTML="";
-      d.files.forEach((f,i)=>$("res").appendChild(fileLink(jid,i,f)));
+      d.files=d.files.map((f,i)=>({f,i})).filter(o=>o.f.size>0);d.files.forEach(o=>$("res").appendChild(fileLink(jid,o.i,o.f)));d.files=d.files.map(o=>o.f);
+      if(!d.files.length){step(2,"bad");setSt("The server returned an empty file. Try again.","bad");finish(id,"failed");return}
       const f0=d.files[0],ext0=f0.name.split(".").pop().toLowerCase();
       const pf=window.VG?VG.prefetch(API+"/api/file/"+jid+"/0",f0.name,{mp4:"video/mp4",mp3:"audio/mpeg",m4a:"audio/mp4"}[ext0]):null;
       if(pf&&navigator.canShare){const b=document.createElement("button");b.className="sv";b.textContent=mode==="video"?"Save to Photos / Share":"Share / Save to Files";b.onclick=()=>VG.shareFile(pf,f0.name);$("res").appendChild(b)}
-      if(/^(mp4|mp3|m4a)$/.test(ext0)){const e=document.createElement("a");e.className="sv";e.style.cssText="display:block;text-align:center;text-decoration:none";e.href="studio.html?u="+encodeURIComponent(url);e.textContent="Cut or convert this in Studio";$("res").appendChild(e)}
+      if(/^(mp4|mp3|m4a)$/.test(ext0)){const e=document.createElement("a");e.className="sv";e.href="studio.html?u="+encodeURIComponent(url);e.textContent="Cut or convert this in Studio";$("res").appendChild(e)}
       if(window.VG)VG.log({title:f0.name.replace(/\.[^.]+$/,""),url:url,site:nameOf(url),kind:"download",format:ext0,size:f0.size});
       finish(id,"done",API+"/api/file/"+jid+"/0");
       if(navigator.vibrate)navigator.vibrate(80);
