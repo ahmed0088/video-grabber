@@ -265,6 +265,7 @@ function step(n,state){
   else if(state==="bad"){bar.className="bar";bar.firstElementChild.style.width="100%";bar.firstElementChild.style.background="var(--bad)"}
   else{bar.className="bar ind";bar.firstElementChild.style.width="";bar.firstElementChild.style.background=""}
 }
+function setPct(p){const bar=$("bar");bar.className="bar";const b=bar.firstElementChild;b.style.width=Math.max(4,Math.min(100,p))+"%";b.style.background=""}
 function startFallback(url,id){
   const host=hostOf(url);
   const body=["url: "+url,"mode: "+mode,"quality: "+quality,"thumb: "+($("thumb").checked?"yes":"no"),"subs: "+($("subs").checked?"yes":"no")].join("\n");
@@ -291,12 +292,14 @@ async function shareFile(jid,f,btn){
 async function runApi(url,id){
   step(1);setSt("Sending to the server...");
   let jid;
+  const wakeT=setTimeout(()=>setSt("Waking the server. It sleeps when idle, the first request can take up to a minute..."),7000);
   try{
     const r=await fetch(API+"/api/prepare",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({url,mode,quality,thumb:$("thumb").checked,subs:$("subs").checked})});
+    clearTimeout(wakeT);
     const d=await r.json();
     if(!r.ok){step(1,"bad");setSt(d.error||"Request rejected","bad");finish(id,"failed");return}
     jid=d.id;
-  }catch(e){setSt("Server unreachable, using the GitHub method instead...","bad");startFallback(url,id);return}
+  }catch(e){clearTimeout(wakeT);setSt("Server unreachable, using the GitHub method instead...","bad");startFallback(url,id);return}
   step(2);setSt("Downloading on the server...");
   let n=0;
   clearInterval(timer);
@@ -305,7 +308,12 @@ async function runApi(url,id){
     try{
       const d=await (await fetch(API+"/api/status/"+jid)).json();
       if(d.state==="failed"){clearInterval(timer);step(2,"bad");setSt(d.error||"This link can't be fetched (private, login-only or blocked).","bad");finish(id,"failed");return}
-      if(d.state!=="done"){step(2);return}
+      if(d.state!=="done"){
+        step(2);
+        if(d.state==="working"&&d.pct>0){setSt("Downloading on the server... "+Math.round(d.pct)+"%");setPct(d.pct)}
+        else setSt(d.state==="working"?"Downloading on the server...":"In line on the server...");
+        return;
+      }
       clearInterval(timer);step(3,"ok");setSt("Ready. Your download should start by itself.","ok");
       $("res").innerHTML="";
       d.files.forEach((f,i)=>$("res").appendChild(fileLink(jid,i,f)));

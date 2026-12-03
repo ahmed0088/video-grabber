@@ -55,3 +55,9 @@ video,audio{width:100%;border-radius:14px;background:#000;max-height:46vh}
 .empty{text-align:center;color:var(--mut);padding:26px 6px}
 .stat{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-bottom:14px}.stat div{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:12px;text-align:center}.stat b{display:block;font-size:24px}.stat small{color:var(--mut);font-size:12px}
 .tag{font-size:11px;font-weight:700;padding:2px 8px;border-radius:99px;background:rgba(255,255,255,.1);margin-left:6px}.tag.bad{background:rgba(251,113,133,.2);color:var(--bad)}
+
+.bufwrap{position:relative}
+.bufspin{position:absolute;inset:0;display:none;align-items:center;justify-content:center;gap:8px;background:rgba(0,0,0,.45);border-radius:14px;color:#fff;font:600 14px -apple-system,system-ui,sans-serif;pointer-events:none}
+.bufspin.on{display:flex}
+.bufspin i{width:18px;height:18px;border-radius:50%;border:2.5px solid rgba(255,255,255,.3);border-top-color:#fff;animation:bufrot .8s linear infinite}
+@keyframes bufrot{to{transform:rotate(360deg)}}

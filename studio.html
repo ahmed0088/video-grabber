@@ -104,9 +104,10 @@ function fail(t){setSt(t,"bad");bar("bad",100);$("go").disabled=false}
 function upload(file){
   return new Promise(function(res,rej){
     var x=new XMLHttpRequest();x.open("POST",API+"/api/upload?name="+encodeURIComponent(file.name));x.setRequestHeader("Content-Type","application/octet-stream");
-    x.upload.onprogress=function(e){if(e.lengthComputable){bar("pct",e.loaded/e.total*100);setSt("Uploading "+Math.round(e.loaded/e.total*100)+"%...")}};
-    x.onload=function(){var d={};try{d=JSON.parse(x.responseText)}catch(e){}if(x.status===200&&d.id)res(d.id);else rej(new Error(d.error||"Upload failed"))};
-    x.onerror=function(){rej(new Error("Server unreachable. It may be waking up, try again in a minute."))};
+    var progressed=false,slowT=setTimeout(function(){if(!progressed)setSt("Waking the server. It sleeps when idle, the first request can take up to a minute...")},8000);
+    x.upload.onprogress=function(e){progressed=true;if(e.lengthComputable){bar("pct",e.loaded/e.total*100);setSt("Uploading "+Math.round(e.loaded/e.total*100)+"%...")}};
+    x.onload=function(){clearTimeout(slowT);var d={};try{d=JSON.parse(x.responseText)}catch(e){}if(x.status===200&&d.id)res(d.id);else rej(new Error(d.error||"Upload failed"))};
+    x.onerror=function(){clearTimeout(slowT);rej(new Error("Server unreachable. It may be waking up, try again in a minute."))};
     x.send(file);
   });
 }
@@ -126,14 +127,21 @@ async function run(){
       setSt("Uploading...");bar("pct",0);body.upload=await upload(localFile);title=localFile.name.replace(/\.[^.]+$/,"")}
     else{var u=($("url").value.match(/https?:\/\/\S+/)||[""])[0];if(!u){fail("Paste a valid link first");return}body.url=u;title=u.replace(/^https?:\/\/(www\.)?/,"").slice(0,60)}
     setSt(srcKind==="url"?"Downloading and processing...":"Processing...");bar("ind");
-    var r=await fetch(API+"/api/process",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});var d=await r.json();
+    var wakeT=setTimeout(function(){setSt("Waking the server. It sleeps when idle, the first request can take up to a minute...")},8000);
+    var r=await fetch(API+"/api/process",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});clearTimeout(wakeT);var d=await r.json();
     if(!r.ok){fail(d.error||"Rejected");return}
     var jid=d.id,n=0;
     var iv=setInterval(async function(){
       n++;if(n>600){clearInterval(iv);fail("Timed out");return}
       try{var s=await (await fetch(API+"/api/status/"+jid)).json();
         if(s.state==="failed"){clearInterval(iv);fail(s.error||"Processing failed");return}
-        if(s.state!=="done")return;
+        if(s.state!=="done"){
+          if(s.state==="working"&&s.pct>0){
+            var lbl=srcKind==="url"?(s.pct<50?"Downloading... ":"Processing... "):"Processing... ";
+            bar("pct",s.pct);setSt(lbl+Math.round(s.pct)+"%");
+          }
+          return;
+        }
         clearInterval(iv);done(jid,s.files[0],title)}catch(e){}
     },1500);
   }catch(e){fail(e.message||"Failed")}
@@ -143,11 +151,19 @@ function done(jid,f,title){
   var url=API+"/api/file/"+jid+"/0",res=$("res");res.innerHTML="";
   var ext=f.name.split(".").pop().toLowerCase(),type={mp4:"video/mp4",webm:"video/webm",mp3:"audio/mpeg",m4a:"audio/mp4",wav:"audio/wav",gif:"image/gif"}[ext];
   var pf=VG.prefetch(url,f.name,type);
-  var prev;
+  var prev,isA=/^(mp3|m4a|wav)$/.test(ext);
   if(ext==="gif"){prev=document.createElement("img");prev.style.cssText="width:100%;border-radius:14px;margin:10px 0"}
-  else{prev=document.createElement(/^(mp3|m4a|wav)$/.test(ext)?"audio":"video");prev.controls=true;prev.playsInline=true;prev.style.margin="10px 0"}
+  else{prev=document.createElement(isA?"audio":"video");prev.controls=true;prev.playsInline=true;prev.preload="auto";prev.style.margin="10px 0"}
   pf.p.then(function(o){if(o.blob){prev.src=URL.createObjectURL(o.blob)}else{prev.src=url}});
-  res.appendChild(prev);
+  if(ext!=="gif"&&!isA){
+    var wrap=document.createElement("div");wrap.className="bufwrap";
+    var spin=document.createElement("div");spin.className="bufspin";spin.innerHTML="<i></i>Buffering...";
+    prev.addEventListener("waiting",function(){spin.classList.add("on")});
+    prev.addEventListener("loadstart",function(){spin.classList.add("on")});
+    prev.addEventListener("playing",function(){spin.classList.remove("on")});
+    prev.addEventListener("canplay",function(){spin.classList.remove("on")});
+    wrap.appendChild(prev);wrap.appendChild(spin);res.appendChild(wrap);
+  }else res.appendChild(prev);
   var a=document.createElement("a");a.className="btn";a.textContent="Save "+f.name;a.href=url;a.setAttribute("download",f.name);a.style.marginTop="6px";res.appendChild(a);
   if(navigator.canShare){var b=document.createElement("button");b.className="btn o";b.style.marginTop="8px";b.textContent=/^(mp4|gif)$/.test(ext)?"Save to Photos / Share":"Share / Save to Files";b.onclick=function(){VG.shareFile(pf,f.name)};res.appendChild(b)}
   VG.log({title:f.name.replace(/\.[^.]+$/,""),url:srcKind==="url"?body0.url||"":"",site:srcKind==="url"?"link":"phone",kind:op,format:ext,size:f.size});
