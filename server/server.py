@@ -378,9 +378,35 @@ GH_KEY = os.environ.get("GH_START_KEY", "").strip()
 GH_REPO = "ahmed0088/Depature-Tool"
 GH_FLOWS = set(f for f in os.environ.get("GH_WORKFLOWS", "neorcha.yml,accor-loop.yml,enroll.yml,ingauge-audit.yml,manual-sales.yml,opera-cloud.yml,opera-scan.yml").split(",") if f)
 GH_DISP = []
+# Only these HotelOps (Firebase) logins may use the proxy. Empty list = proxy refuses everything.
+GH_ALLOWED = set(e.strip().lower() for e in os.environ.get("GH_ALLOWED_EMAILS", "").split(",") if e.strip())
+FB_VERIFY = os.environ.get("GH_VERIFY_URL", "https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=" + os.environ.get("FIREBASE_API_KEY", "AIzaSyC0EEgikhcpPKqIe4B4qeL4lbPRbxrHJjc"))
+GH_USERS = {}
+
+def verify_user(tok):
+    """Ask Google to check the HotelOps login token. Returns the lowercase email, or '' if not valid."""
+    import hashlib
+    if not tok or len(tok) > 4000: return ""
+    h = hashlib.sha256(tok.encode()).hexdigest()
+    now = time.time()
+    with LOCK:
+        hit = GH_USERS.get(h)
+        if hit and now - hit[1] < 300: return hit[0]
+    try:
+        req = urllib.request.Request(FB_VERIFY, data=json.dumps({"idToken": tok}).encode(), method="POST", headers={"Content-Type": "application/json"})
+        with urllib.request.urlopen(req, timeout=10) as rr:
+            u = (json.loads(rr.read()).get("users") or [{}])[0]
+    except Exception:
+        return ""
+    em = str(u.get("email") or "").strip().lower()
+    if not em or u.get("disabled"): return ""
+    with LOCK:
+        if len(GH_USERS) > 200: GH_USERS.clear()
+        GH_USERS[h] = (em, now)
+    return em
 
 def gh_call(method, path, body=None):
-    req = urllib.request.Request("https://api.github.com/repos/" + GH_REPO + path, method=method,
+    req = urllib.request.Request(os.environ.get("GH_API_BASE", "https://api.github.com") + "/repos/" + GH_REPO + path, method=method,
         data=json.dumps(body).encode() if body is not None else None,
         headers={"Accept": "application/vnd.github+json", "Authorization": "Bearer " + GH_KEY,
                  "X-GitHub-Api-Version": "2022-11-28", "Content-Type": "application/json", "User-Agent": "hotelops-proxy"})
@@ -403,7 +429,7 @@ class H(BaseHTTPRequestHandler):
             self.send_header("Access-Control-Allow-Origin", o)
             self.send_header("Vary", "Origin")
         self.send_header("Access-Control-Allow-Methods", "GET,POST,OPTIONS")
-        self.send_header("Access-Control-Allow-Headers", "Content-Type")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type, X-HO-Token")
     def js(self, code, obj):
         b = json.dumps(obj).encode()
         self.send_response(code)
@@ -416,9 +442,14 @@ class H(BaseHTTPRequestHandler):
     def gh_guard(self, limit):
         if not origin_ok(self.headers.get("Origin", "")):
             self.js(403, {"error": "Not allowed"}); return False
-        if not GH_KEY:
+        if not GH_KEY or not GH_ALLOWED:
             self.js(503, {"error": "not configured"}); return False
-        if not rate_ok("gh:" + self.ip(), limit, 600):
+        if not rate_ok("ghauth:" + self.ip(), 60, 600):
+            self.js(429, {"error": "Too many requests, wait a few minutes"}); return False
+        who = verify_user(self.headers.get("X-HO-Token", ""))
+        if not who or who not in GH_ALLOWED:
+            self.js(401, {"error": "Sign in to HotelOps with the owner login"}); return False
+        if not rate_ok("gh:" + who, limit, 600):
             self.js(429, {"error": "Too many requests, wait a few minutes"}); return False
         return True
 
@@ -467,44 +498,11 @@ class H(BaseHTTPRequestHandler):
         if u.path == "/gh/status":
             if not origin_ok(self.headers.get("Origin", "")):
                 return self.js(403, {"error": "Not allowed"})
-            if not GH_KEY:
-                return self.js(200, {"configured": False})
-            if not rate_ok("gh:" + self.ip(), 60, 600):
-                return self.js(429, {"error": "Too many requests"})
-            st, _ = gh_call("GET", "/actions/workflows/neorcha.yml")
-            return self.js(200, {"configured": True, "ok": st == 200, "github": st})
-        if u.path == "/gh/runs":
-            if wf not in GH_FLOWS: return self.js(400, {"error": "Unknown workflow"})
-            if not self.gh_guard(400): return
-            st, j = gh_call("GET", "/actions/workflows/" + wf + "/runs?per_page=5&event=workflow_dispatch")
-            if st != 200 or not j: return self.js(502, {"error": "GitHub answered " + str(st), "github": st})
-            keep = ("id", "status", "conclusion", "display_title", "html_url", "run_number", "updated_at", "created_at", "run_started_at")
-            return self.js(200, {"workflow_runs": [{k: r.get(k) for k in keep} for r in (j.get("workflow_runs") or [])[:5]]})
+            return self.js(200, {"configured": bool(GH_KEY and GH_ALLOWED)})
         return self.js(404, {"error": "Not found"})
     def gh_post(self, u):
         if u.path.startswith("/gh/api/"): return self.gh_api("POST", u, {})
-        if u.path != "/gh/dispatch": return self.js(404, {"error": "Not found"})
-        try:
-            n = int(self.headers.get("Content-Length", "0"))
-            if n > 20000: raise ValueError
-            body = json.loads(self.rfile.read(n) or b"{}")
-        except Exception:
-            return self.js(400, {"error": "Bad request"})
-        wf = str(body.get("workflow", "neorcha.yml"))
-        inputs = body.get("inputs") or {}
-        if wf not in GH_FLOWS: return self.js(400, {"error": "Unknown workflow"})
-        if not isinstance(inputs, dict) or len(inputs) > 20 or any(not isinstance(k, str) or not re.match(r"^[a-z_]{1,30}$", k) or not isinstance(v, str) or len(v) > 4000 for k, v in inputs.items()):
-            return self.js(400, {"error": "Bad inputs"})
-        if not self.gh_guard(10): return
-        now = time.time()
-        with LOCK:
-            GH_DISP[:] = [t for t in GH_DISP if now - t < 3600]
-            if len(GH_DISP) >= 12:
-                return self.js(429, {"error": "Too many cloud runs this hour"})
-            GH_DISP.append(now)
-        st, _ = gh_call("POST", "/actions/workflows/" + wf + "/dispatches", {"ref": "main", "inputs": inputs})
-        if st == 204: return self.js(200, {"ok": True})
-        return self.js(502, {"error": "GitHub answered " + str(st), "github": st})
+        return self.js(404, {"error": "Not found"})
 
     def do_OPTIONS(self):
         self.send_response(204); self.cors(); self.send_header("Content-Length", "0"); self.end_headers()
