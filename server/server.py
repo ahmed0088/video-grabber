@@ -119,7 +119,121 @@ def media_duration(path):
     except Exception:
         return 0.0
 
+import urllib.request, zipfile
+UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36"
+
+def friendly_error(raw):
+    r = (raw or "").lower()
+    if "unsupported url" in r: return "This link type isn't supported. Try the video or photo link copied from the app's Share button."
+    if "private" in r or "login" in r or "sign in" in r or "age" in r and "restrict" in r: return "This post is private or needs a login, so it can't be saved."
+    if "429" in r or "too many" in r or "rate" in r and "limit" in r: return "The site is limiting requests right now. Wait a few minutes and try again."
+    if "403" in r or "blocked" in r or "bot" in r or "unexpected response" in r or "confirm you" in r: return "The site blocked this request (common with YouTube and Instagram). Try again later or try another link."
+    if "404" in r or "not found" in r or "removed" in r or "unavailable" in r or "deleted" in r: return "This post was not found. It may have been deleted."
+    if "timed out" in r or "timeout" in r: return "The server took too long. Try again."
+    if "larger than max-filesize" in r or "too large" in r: return "This file is too large for the free server."
+    if "no video" in r or "no usable" in r: return "No video was found at this link."
+    return "Could not save this link. Check it and try again."
+
+def resolve_url(u):
+    if re.search(r"//(vt|vm|www)\.tiktok\.com/(t/)?[A-Za-z0-9]+/?(\?|$)", u) and "/video/" not in u and "/photo/" not in u:
+        try:
+            req = urllib.request.Request(u, headers={"User-Agent": UA})
+            return urllib.request.urlopen(req, timeout=20).geturl()
+        except Exception:
+            return u
+    return u
+
+def tiktok_photo_item(url):
+    m = re.search(r"tiktok\.com/(@[^/]+)/(?:photo|video)/(\d+)", url)
+    if not m: return None
+    page = "https://www.tiktok.com/%s/video/%s" % (m.group(1), m.group(2))
+    last = None
+    for _ in range(3):
+        try:
+            req = urllib.request.Request(page, headers={"User-Agent": UA, "Accept-Language": "en-US,en;q=0.9"})
+            h = urllib.request.urlopen(req, timeout=30).read().decode("utf8", "ignore")
+            mm = re.search(r'<script id="__UNIVERSAL_DATA_FOR_REHYDRATION__"[^>]*>(.*?)</script>', h, re.S)
+            d = json.loads(mm.group(1))
+            it = d["__DEFAULT_SCOPE__"]["webapp.video-detail"]["itemInfo"]["itemStruct"]
+            if it.get("imagePost"): return it
+            return None
+        except Exception as e:
+            last = e; time.sleep(1.5)
+    raise RuntimeError("photo page unavailable")
+
+def fetch_to(url, path):
+    req = urllib.request.Request(url, headers={"User-Agent": UA, "Referer": "https://www.tiktok.com/"})
+    with urllib.request.urlopen(req, timeout=40) as r, open(path, "wb") as f:
+        shutil.copyfileobj(r, f)
+
+def run_photo_job(jid, it, mode, url):
+    job = JOBS[jid]; d = os.path.join(TMP, jid); os.makedirs(d, exist_ok=True)
+    imgs = [(i["imageURL"]["urlList"] or [None])[0] for i in it["imagePost"]["images"]]
+    imgs = [x for x in imgs if x][:35]
+    job["state"] = "working"; job["pct"] = 2
+    paths = []
+    for i, u in enumerate(imgs):
+        p = os.path.join(d, "raw%02d" % i)
+        fetch_to(u, p)
+        j = os.path.join(d, "p%02d.jpg" % (i + 1))
+        subprocess.run(["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-nostdin", "-i", p, "-frames:v", "1", "-q:v", "2", j], check=True, timeout=60)
+        os.remove(p); paths.append(j)
+        job["pct"] = 2 + 38 * (i + 1) / len(imgs)
+    audio = None
+    mu = (it.get("music") or {}).get("playUrl")
+    if mu:
+        try:
+            audio = os.path.join(d, "sound.m4a"); fetch_to(mu, audio)
+            if os.path.getsize(audio) < 1000: audio = None
+        except Exception:
+            audio = None
+    job["pct"] = 45
+    base = clean_name(it.get("desc") or "", url)
+    if base.lower().endswith(" video"): base = "TikTok photos"
+    files = []
+    if mode in ("mp3", "m4a"):
+        if not audio: raise RuntimeError("no sound")
+        out = os.path.join(d, base + "." + mode)
+        c = ["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-nostdin", "-i", audio, "-vn"] + (["-c:a", "libmp3lame", "-q:a", "2"] if mode == "mp3" else ["-c:a", "aac", "-b:a", "192k"]) + [out]
+        subprocess.run(c, check=True, timeout=120); files.append(out)
+    else:
+        dur = 0.0
+        if audio: dur = media_duration(audio)
+        n = len(paths)
+        per = max(2.5, min(5.0, (dur / n) if dur else 3.5))
+        total = per * n
+        lst = os.path.join(d, "list.txt")
+        with open(lst, "w") as f:
+            for p in paths: f.write("file '%s'\nduration %.2f\n" % (p, per))
+            f.write("file '%s'\n" % paths[-1])
+        out = os.path.join(d, base + ".mp4")
+        vf = "scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1,fps=25,format=yuv420p"
+        c = ["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-nostdin", "-f", "concat", "-safe", "0", "-i", lst]
+        if audio: c += ["-stream_loop", "-1", "-i", audio]
+        c += ["-vf", vf, "-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-movflags", "+faststart", "-t", "%.2f" % total]
+        if audio: c += ["-c:a", "aac", "-b:a", "160k", "-af", "afade=t=out:st=%.2f:d=1" % max(0, total - 1), "-map", "0:v", "-map", "1:a"]
+        subprocess.run(c + [out], check=True, timeout=600); files.append(out)
+        job["pct"] = 90
+        z = os.path.join(d, base + ".zip")
+        with zipfile.ZipFile(z, "w", zipfile.ZIP_STORED) as zf:
+            for i, p in enumerate(paths): zf.write(p, "%s %02d.jpg" % (base, i + 1))
+        files.append(z)
+    job["files"] = [{"name": os.path.basename(f), "size": os.path.getsize(f)} for f in files]
+    job["state"] = "done"
+
 def run_job(jid, url, mode, q, thumb, subs):
+    try:
+        url = resolve_url(url)
+        if "tiktok.com" in url:
+            it = tiktok_photo_item(url) if ("/photo/" in url or "/video/" in url) else None
+            if it:
+                return run_photo_job(jid, it, mode, url)
+    except Exception as e:
+        JOBS[jid].update(state="failed", error=friendly_error(str(e)))
+        return
+    return run_job_ytdlp(jid, url, mode, q, thumb, subs)
+
+def run_job_ytdlp(jid, url, mode, q, thumb, subs):
     job = JOBS[jid]
     d = os.path.join(TMP, jid)
     os.makedirs(d, exist_ok=True)
@@ -141,7 +255,7 @@ def run_job(jid, url, mode, q, thumb, subs):
         files = sorted(f for f in glob.glob(os.path.join(d, "*")) if os.path.isfile(f) and not f.endswith((".part", ".ytdl")))
         if p.returncode != 0 or not files:
             err = (p.stderr or "").strip().splitlines()[-1:] or ["failed"]
-            job.update(state="failed", error=err[0][:300])
+            job.update(state="failed", error=friendly_error(err[0]))
             return
         files = tidy_files(d, files, url)
         # main file first
@@ -149,9 +263,9 @@ def run_job(jid, url, mode, q, thumb, subs):
         job["files"] = [{"name": os.path.basename(f), "size": os.path.getsize(f)} for f in files]
         job["state"] = "done"
     except subprocess.TimeoutExpired:
-        job.update(state="failed", error="Timed out")
+        job.update(state="failed", error=friendly_error("timed out"))
     except Exception as e:
-        job.update(state="failed", error=str(e)[:200])
+        job.update(state="failed", error=friendly_error(str(e)))
 
 MAXUP = int(os.environ.get("VG_MAXUP_MB", "250")) * 1048576
 AUDIO_EXT = (".mp3", ".m4a", ".aac", ".wav", ".ogg", ".opus", ".flac", ".weba")
@@ -240,11 +354,11 @@ def run_proc(jid, src_kind, src, op, fmt, start, end, name_hint):
             p = _P(); p.returncode = rc; p.stderr = serr
         if p.returncode != 0 or not os.path.isfile(out) or os.path.getsize(out) == 0:
             err = (p.stderr or "").strip().splitlines()[-1:] or ["Processing failed"]
-            job.update(state="failed", error=err[0][:300]); return
+            job.update(state="failed", error=friendly_error(err[0])); return
         job["files"] = [{"name": os.path.basename(out), "size": os.path.getsize(out)}]
         job["state"] = "done"
     except subprocess.TimeoutExpired:
-        job.update(state="failed", error="Timed out")
+        job.update(state="failed", error=friendly_error("timed out"))
     except Exception as e:
         job.update(state="failed", error=str(e)[:200])
 
@@ -294,7 +408,7 @@ class H(BaseHTTPRequestHandler):
                 p = subprocess.run(["yt-dlp", "-J", "--no-playlist", "--no-warnings", "--socket-timeout", "15", "--", url],
                                    capture_output=True, text=True, timeout=40)
                 if p.returncode != 0:
-                    return self.js(422, {"error": ((p.stderr or "").strip().splitlines() or ["Cannot read this link"])[-1][:250]})
+                    return self.js(422, {"error": friendly_error(((p.stderr or "").strip().splitlines() or [""])[-1])})
                 d = json.loads(p.stdout)
                 return self.js(200, {"title": d.get("title"), "thumbnail": d.get("thumbnail"), "duration": d.get("duration"),
                                      "uploader": d.get("uploader"), "site": d.get("extractor_key")})
@@ -318,7 +432,7 @@ class H(BaseHTTPRequestHandler):
             name = j["files"][i]["name"]
             path = os.path.join(TMP, m.group(1), name)
             if not os.path.isfile(path): return self.js(404, {"error": "Expired"})
-            ctype = {"mp4": "video/mp4", "mp3": "audio/mpeg", "m4a": "audio/mp4", "jpg": "image/jpeg", "srt": "text/plain"}.get(name.rsplit(".", 1)[-1], "application/octet-stream")
+            ctype = {"mp4": "video/mp4", "mp3": "audio/mpeg", "m4a": "audio/mp4", "jpg": "image/jpeg", "srt": "text/plain", "zip": "application/zip"}.get(name.rsplit(".", 1)[-1], "application/octet-stream")
             size = os.path.getsize(path)
             self.send_response(200); self.cors()
             self.send_header("Content-Type", ctype)
