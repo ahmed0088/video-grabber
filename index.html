@@ -64,7 +64,7 @@ ol{padding-left:18px;margin:6px 0;color:var(--mut);font-size:14px}
   <b>How it works</b>
   <ol>
     <li>Tap Download. GitHub opens with the request filled in.</li>
-    <li>Tap <b>Submit new issue</b> (you must be logged in to GitHub).</li>
+    <li>Tap <b>Create</b> (green button) (you must be logged in to GitHub).</li>
     <li>Come back here. The download button appears in about 1 minute.</li>
   </ol>
   <small>Files are kept 3 days, then deleted. Only the repo owner can start downloads. Private or login-only videos will not work.</small>
@@ -102,7 +102,7 @@ $("go").onclick=()=>{
   const gh="https://github.com/"+OWNER+"/"+REPO+"/issues/new?title="+encodeURIComponent("dl-"+id+": "+host)+"&body="+encodeURIComponent(body);
   const h=hist();h.unshift({id,url,state:"wait",t:Date.now()});saveHist(h);renderHist();
   $("res").innerHTML="";
-  setSt("Opening GitHub... tap Submit new issue there, then come back.","mut");
+  setSt("Opening GitHub... tap the green Create button there, then come back.","mut");
   window.open(gh,"_blank")||(location.href=gh);
   poll(id);
 };
