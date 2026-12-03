@@ -84,6 +84,38 @@ def tidy_files(d, files, url):
         out.append(dst)
     return out
 
+def run_stream(cmd, job, lo, hi, parse, timeout=900):
+    """Run cmd, feed stdout lines to parse(line)->0..100 float|None, map into job["pct"] between lo and hi. Returns (rc, stderr_tail)."""
+    p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, bufsize=1)
+    errs = []
+    def drain():
+        for l in p.stderr: errs.append(l)
+    t = threading.Thread(target=drain, daemon=True); t.start()
+    end = time.time() + timeout
+    try:
+        for line in p.stdout:
+            v = parse(line)
+            if v is not None:
+                job["pct"] = max(job.get("pct", 0), round(lo + (hi - lo) * max(0.0, min(100.0, v)) / 100.0, 1))
+            if time.time() > end:
+                p.kill(); raise subprocess.TimeoutExpired(cmd, timeout)
+        p.wait(timeout=30)
+    finally:
+        if p.poll() is None: p.kill()
+    t.join(timeout=2)
+    return p.returncode, "".join(errs).strip()
+
+def parse_ytdlp(line):
+    m = re.search(r"^dlp:\s*([0-9.]+)%", line.strip())
+    return float(m.group(1)) if m else None
+
+def media_duration(path):
+    try:
+        p = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", path], capture_output=True, text=True, timeout=30)
+        return float(p.stdout.strip())
+    except Exception:
+        return 0.0
+
 def run_job(jid, url, mode, q, thumb, subs):
     job = JOBS[jid]
     d = os.path.join(TMP, jid)
@@ -91,7 +123,7 @@ def run_job(jid, url, mode, q, thumb, subs):
     try:
         with SLOTS:
             job["state"] = "working"
-            cmd = ["yt-dlp", "--no-playlist", "--no-warnings", "--no-progress",
+            cmd = ["yt-dlp", "--no-playlist", "--no-warnings",
                    "--max-filesize", "%dM" % MAXMB, "--socket-timeout", "20", "--retries", "3",
                    "-o", os.path.join(d, "%(title).200B.%(ext)s")]
             cmd += fmt_args(mode, q)
@@ -99,8 +131,10 @@ def run_job(jid, url, mode, q, thumb, subs):
                 cmd += ["--write-thumbnail", "--convert-thumbnails", "jpg"]
             if subs:
                 cmd += ["--write-subs", "--write-auto-subs", "--sub-langs", "en.*,ar.*", "--convert-subs", "srt"]
-            cmd += ["--", url]
-            p = subprocess.run(cmd, capture_output=True, text=True, timeout=600)
+            cmd += ["--newline", "--progress", "--progress-template", "dlp:%(progress._percent_str)s", "--", url]
+            rc, serr = run_stream(cmd, job, 0, 100, parse_ytdlp, 600)
+            class _P: pass
+            p = _P(); p.returncode = rc; p.stderr = serr
         files = sorted(f for f in glob.glob(os.path.join(d, "*")) if os.path.isfile(f) and not f.endswith((".part", ".ytdl")))
         if p.returncode != 0 or not files:
             err = (p.stderr or "").strip().splitlines()[-1:] or ["failed"]
@@ -166,13 +200,14 @@ def run_proc(jid, src_kind, src, op, fmt, start, end, name_hint):
         with SLOTS:
             job["state"] = "working"
             if src_kind == "url":
-                p = subprocess.run(["yt-dlp", "--no-playlist", "--no-warnings", "--no-progress", "--max-filesize", "%dM" % MAXMB,
-                                    "--socket-timeout", "20", "--retries", "3", "-f", "bv*[height<=1080][vcodec^=avc1]+ba[ext=m4a]/bv*[height<=1080]+ba/b[height<=1080]/b",
-                                    "--merge-output-format", "mp4", "-o", os.path.join(d, "_in", "%(title).200B.%(ext)s"), "--", src],
-                                   capture_output=True, text=True, timeout=600)
+                dcmd = ["yt-dlp", "--no-playlist", "--no-warnings", "--max-filesize", "%dM" % MAXMB,
+                        "--socket-timeout", "20", "--retries", "3", "-f", "bv*[height<=1080][vcodec^=avc1]+ba[ext=m4a]/bv*[height<=1080]+ba/b[height<=1080]/b",
+                        "--merge-output-format", "mp4", "-o", os.path.join(d, "_in", "%(title).200B.%(ext)s"),
+                        "--newline", "--progress", "--progress-template", "dlp:%(progress._percent_str)s", "--", src]
+                rc, serr = run_stream(dcmd, job, 0, 50, parse_ytdlp, 600)
                 fs = [f for f in glob.glob(os.path.join(d, "_in", "*")) if not f.endswith((".part", ".ytdl"))]
-                if p.returncode != 0 or not fs:
-                    job.update(state="failed", error=((p.stderr or "").strip().splitlines() or ["Download failed"])[-1][:300]); return
+                if rc != 0 or not fs:
+                    job.update(state="failed", error=(serr.splitlines() or ["Download failed"])[-1][:300]); return
                 src = fs[0]; name_hint = os.path.basename(src).rsplit(".", 1)[0]
             vid = has_video(src)
             if op == "audio":
@@ -188,7 +223,18 @@ def run_proc(jid, src_kind, src, op, fmt, start, end, name_hint):
             suffix = {"cut": " (cut)", "audio": "", "gif": "", "compress": " (small)", "mute": " (muted)", "convert": ""}[op]
             base = clean_name(name_hint, "") + suffix
             out = os.path.join(d, "%s.%s" % (base, fmt))
-            p = subprocess.run(ffmpeg_cmd(src, out, op, fmt, start, end, vid), capture_output=True, text=True, timeout=900)
+            total = media_duration(src)
+            span = ((end if end else total) - (start or 0)) if op in ("cut", "gif", "audio") else total
+            if not span or span <= 0: span = total or 1
+            base_pct = 50 if src_kind == "url" else 0
+            def pf(line):
+                m = re.match(r"out_time_(?:us|ms)=(\d+)", line.strip())
+                return (int(m.group(1)) / 1e6 / span * 100.0) if m else None
+            cmd = ffmpeg_cmd(src, out, op, fmt, start, end, vid)
+            cmd = cmd[:1] + ["-progress", "pipe:1", "-nostats"] + cmd[1:]
+            rc, serr = run_stream(cmd, job, base_pct, 100, pf, 900)
+            class _P: pass
+            p = _P(); p.returncode = rc; p.stderr = serr
         if p.returncode != 0 or not os.path.isfile(out) or os.path.getsize(out) == 0:
             err = (p.stderr or "").strip().splitlines()[-1:] or ["Processing failed"]
             job.update(state="failed", error=err[0][:300]); return
@@ -256,6 +302,7 @@ class H(BaseHTTPRequestHandler):
             j = JOBS.get(m.group(1))
             if not j: return self.js(404, {"error": "Expired"})
             out = {"state": j["state"]}
+            out["pct"] = j.get("pct", 0)
             if j["state"] == "failed": out["error"] = j.get("error", "failed")
             if j["state"] == "done": out["files"] = j["files"]
             return self.js(200, out)
