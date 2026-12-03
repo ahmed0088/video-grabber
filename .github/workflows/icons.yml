@@ -1,0 +1,27 @@
+name: icons
+on:
+  push:
+    paths: ["icons.b64.txt"]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  icons:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: decode icons
+        run: |
+          python3 - <<'PY'
+          import base64
+          for line in open("icons.b64.txt"):
+              if ":" in line:
+                  n, b = line.strip().split(":", 1)
+                  open(n, "wb").write(base64.b64decode(b))
+          PY
+      - name: commit
+        run: |
+          git config user.name "github-actions"
+          git config user.email "actions@users.noreply.github.com"
+          git add *.png
+          git diff --cached --quiet || (git commit -m "Add app icons" && git push)
