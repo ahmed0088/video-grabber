@@ -23,7 +23,7 @@ subs = opts.get("subs", "no").lower() == "yes"
 os.makedirs(outdir, exist_ok=True)
 cmd = ["yt-dlp", "--no-playlist", "--no-warnings", "--restrict-filenames",
        "--trim-filenames", "90", "--retries", "5", "--max-filesize", "1900M",
-       "-o", os.path.join(outdir, "%(title).70s [%(id)s].%(ext)s")]
+       "-o", os.path.join(outdir, "%(title).60s-%(id)s.%(ext)s")]
 if mode == "video":
     h = "" if q == "best" else f"[height<={q}]"
     cmd += ["-f", f"bv*{h}+ba/b{h}/b", "-S", "vcodec:h264,acodec:aac",
