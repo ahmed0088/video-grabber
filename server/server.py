@@ -467,7 +467,7 @@ class H(BaseHTTPRequestHandler):
             try:
                 n = int(self.headers.get("Content-Length", "0"))
                 if n > 20000: raise ValueError
-                raw = json.loads(self.rfile.read(n) or b"{}")
+                raw = json.loads(getattr(self, "_raw", b"") or b"{}")
                 inputs = raw.get("inputs") or {}
                 if not isinstance(inputs, dict) or len(inputs) > 25 or any(not isinstance(k, str) or not re.match(r"^[A-Za-z0-9_]{1,40}$", k) or not isinstance(v, str) or len(v) > 8000 for k, v in inputs.items()):
                     raise ValueError
@@ -501,6 +501,13 @@ class H(BaseHTTPRequestHandler):
             return self.js(200, {"configured": bool(GH_KEY and GH_ALLOWED)})
         return self.js(404, {"error": "Not found"})
     def gh_post(self, u):
+        # read the body first so a refused request never leaves bytes on a kept-alive connection
+        try: n = int(self.headers.get("Content-Length", "0"))
+        except Exception: n = 0
+        if 0 < n <= 20000: self._raw = self.rfile.read(n)
+        else:
+            self._raw = b""
+            if n > 20000: self.close_connection = True
         if u.path.startswith("/gh/api/"): return self.gh_api("POST", u, {})
         return self.js(404, {"error": "Not found"})
 
