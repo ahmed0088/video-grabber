@@ -420,6 +420,36 @@ def gh_call(method, path, body=None):
         return 0, None
 
 
+# ── HotelOps Ops Brain: Gemini proxy (key stays on this server) ──
+GEMINI_KEY = os.environ.get("GEMINI_KEY", "")
+GEMINI_MODELS = [m.strip() for m in os.environ.get("GEMINI_MODELS", "gemini-3-flash-preview,gemini-flash-latest").split(",") if m.strip()]
+
+def gemini_ask(system, q, ctx):
+    """One question to Gemini. Returns (model, text) or raises."""
+    body = {"system_instruction": {"parts": [{"text": system}]},
+            "contents": [{"parts": [{"text": (("CONTEXT (live from HotelOps):\n" + ctx + "\n\n") if ctx else "") + "QUESTION: " + q}]}],
+            "generationConfig": {"temperature": 0.3, "maxOutputTokens": 600}}
+    last = "no answer"
+    for m in GEMINI_MODELS:
+        req = urllib.request.Request("https://generativelanguage.googleapis.com/v1beta/models/" + m + ":generateContent",
+            data=json.dumps(body).encode(), method="POST",
+            headers={"Content-Type": "application/json", "x-goog-api-key": GEMINI_KEY})
+        try:
+            with urllib.request.urlopen(req, timeout=25) as r:
+                j = json.loads(r.read())
+            txt = "".join(p.get("text", "") for p in (((j.get("candidates") or [{}])[0].get("content") or {}).get("parts") or []))
+            if txt.strip():
+                return m, txt.strip()
+            last = "empty answer"
+        except urllib.error.HTTPError as e:
+            last = "gemini " + str(e.code)
+            if e.code in (400, 401, 403):
+                break   # key or request problem: the next model will fail the same way
+        except Exception:
+            last = "gemini unreachable"
+    raise RuntimeError(last)
+
+
 class H(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
     def log_message(self, *a): pass
@@ -452,6 +482,33 @@ class H(BaseHTTPRequestHandler):
         if not rate_ok("gh:" + who, limit, 600):
             self.js(429, {"error": "Too many requests, wait a few minutes"}); return False
         return True
+
+    def brain_ask(self):
+        if not origin_ok(self.headers.get("Origin", "")):
+            return self.js(403, {"error": "Not allowed"})
+        if not GEMINI_KEY:
+            return self.js(503, {"error": "not configured"})
+        if not rate_ok("brainip:" + self.ip(), 30, 600):
+            return self.js(429, {"error": "Too many requests, wait a few minutes"})
+        who = verify_user(self.headers.get("X-HO-Token", ""))
+        if not who:
+            return self.js(401, {"error": "Sign in to HotelOps first"})
+        if not rate_ok("brain:" + who, 40, 600):
+            return self.js(429, {"error": "Too many requests, wait a few minutes"})
+        try:
+            raw = json.loads(getattr(self, "_raw", b"") or b"{}")
+            q = str(raw.get("q") or "").strip()[:1500]
+            ctx = str(raw.get("ctx") or "")[:4000]
+            system = str(raw.get("system") or "")[:4000]
+            if not q:
+                raise ValueError
+        except Exception:
+            return self.js(400, {"error": "Bad request"})
+        try:
+            model, txt = gemini_ask(system, q, ctx)
+            return self.js(200, {"model": model, "text": txt})
+        except Exception as e:
+            return self.js(502, {"error": str(e)[:150]})
 
     def gh_api(self, method, u, qs):
         rest = u.path[len("/gh/api/"):]
@@ -569,6 +626,18 @@ class H(BaseHTTPRequestHandler):
     def do_POST(self):
         u = urlparse(self.path)
         if u.path.startswith("/gh/"): return self.gh_post(u)
+        if u.path == "/brain/ask":
+            try:
+                n = int(self.headers.get("Content-Length", "0"))
+            except Exception:
+                n = 0
+            if 0 < n <= 12000:
+                self._raw = self.rfile.read(n)
+            else:
+                self._raw = b""
+                if n > 12000:
+                    self.close_connection = True
+            return self.brain_ask()
         if u.path == "/api/upload":
             return self.upload(parse_qs(u.query))
         if u.path == "/api/process":
