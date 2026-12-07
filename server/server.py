@@ -422,7 +422,7 @@ def gh_call(method, path, body=None):
 
 # ── HotelOps Ops Brain: Gemini proxy (key stays on this server) ──
 GEMINI_KEY = os.environ.get("GEMINI_KEY", "")
-GEMINI_MODELS = [m.strip() for m in os.environ.get("GEMINI_MODELS", "gemini-3-flash-preview,gemini-flash-latest").split(",") if m.strip()]
+GEMINI_MODELS = [m.strip() for m in os.environ.get("GEMINI_MODELS", "gemini-3-flash-preview,gemini-flash-latest,gemini-flash-lite-latest").split(",") if m.strip()]
 
 def gemini_ask(system, q, ctx, img=None):
     """One question to Gemini. Returns (model, text) or raises."""
@@ -738,3 +738,4 @@ if __name__ == "__main__":
     threading.Thread(target=cleaner, daemon=True).start()
     print("listening", PORT, flush=True)
     ThreadingHTTPServer(("0.0.0.0", PORT), H).serve_forever()
+
