@@ -424,9 +424,31 @@ def gh_call(method, path, body=None):
 GEMINI_KEY = os.environ.get("GEMINI_KEY", "")
 GEMINI_MODELS = [m.strip() for m in os.environ.get("GEMINI_MODELS", "gemini-3-flash-preview,gemini-flash-latest,gemini-flash-lite-latest").split(",") if m.strip()]
 
+# Privacy boundary: live hotel data never leaves for an external AI. Only these
+# context lines may reach Gemini; everything else a client sends is dropped here.
+_CTX_ALLOW = (
+    re.compile(r"^Open page: [A-Za-z0-9][A-Za-z0-9 _-]{0,38}$"),
+    re.compile(r"^Now: [0-9A-Za-z :,+()/-]{1,40}$"),
+    re.compile(r"^Role: (owner|manager|supervisor|agent|staff)$"),
+    re.compile(r"^App version: v[0-9]{1,5}$"),
+)
+def clean_ctx(ctx):
+    """Keep only allow-listed, non-sensitive context lines; drop the rest."""
+    out = []
+    for line in str(ctx or "").split("\n"):
+        line = line.strip()[:80]
+        if any(p.match(line) for p in _CTX_ALLOW):
+            out.append(line)
+        if len(out) >= 4:
+            break
+    return "\n".join(out)[:200]
+
+# Old app versions sent batches of guest names to sort by nationality. Never forward those.
+_BATCH_NAMES = re.compile(r"^\s*guest names\s*:", re.I)
+
 def gemini_ask(system, q, ctx, img=None):
     """One question to Gemini. Returns (model, text) or raises."""
-    parts = [{"text": (("CONTEXT (live from HotelOps):\n" + ctx + "\n\n") if ctx else "") + "QUESTION: " + q}]
+    parts = [{"text": (("CONTEXT (HotelOps app state, allow-listed):\n" + ctx + "\n\n") if ctx else "") + "QUESTION: " + q}]
     if img:
         parts.append({"inline_data": {"mime_type": "image/jpeg", "data": img}})
     body = {"system_instruction": {"parts": [{"text": system}]},
@@ -501,19 +523,16 @@ class H(BaseHTTPRequestHandler):
         try:
             raw = json.loads(getattr(self, "_raw", b"") or b"{}")
             q = str(raw.get("q") or "").strip()[:1500]
-            ctx = str(raw.get("ctx") or "")[:4000]
+            ctx = clean_ctx(raw.get("ctx"))
             system = str(raw.get("system") or "")[:4000]
-            img = str(raw.get("image") or "")
-            if not re.fullmatch(r"[A-Za-z0-9+/=]*", img) or len(img) > 2400000:
-                img = ""
-            if not q and not img:
-                raise ValueError
+            if _BATCH_NAMES.match(q):
+                return self.js(400, {"error": "Guest names stay in the app - the assistant cannot sort them"})
             if not q:
-                q = "Look at this photo from the hotel: say what you see and what to do next."
+                raise ValueError
         except Exception:
             return self.js(400, {"error": "Bad request"})
         try:
-            model, txt = gemini_ask(system, q, ctx, img or None)
+            model, txt = gemini_ask(system, q, ctx)
             return self.js(200, {"model": model, "text": txt})
         except Exception as e:
             return self.js(502, {"error": str(e)[:150]})
