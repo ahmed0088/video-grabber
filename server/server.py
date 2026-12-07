@@ -428,7 +428,7 @@ def gemini_ask(system, q, ctx):
     """One question to Gemini. Returns (model, text) or raises."""
     body = {"system_instruction": {"parts": [{"text": system}]},
             "contents": [{"parts": [{"text": (("CONTEXT (live from HotelOps):\n" + ctx + "\n\n") if ctx else "") + "QUESTION: " + q}]}],
-            "generationConfig": {"temperature": 0.3, "maxOutputTokens": 600}}
+            "generationConfig": {"temperature": 0.3, "maxOutputTokens": 2000}}
     last = "no answer"
     for m in GEMINI_MODELS:
         req = urllib.request.Request("https://generativelanguage.googleapis.com/v1beta/models/" + m + ":generateContent",
