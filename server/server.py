@@ -424,10 +424,13 @@ def gh_call(method, path, body=None):
 GEMINI_KEY = os.environ.get("GEMINI_KEY", "")
 GEMINI_MODELS = [m.strip() for m in os.environ.get("GEMINI_MODELS", "gemini-3-flash-preview,gemini-flash-latest").split(",") if m.strip()]
 
-def gemini_ask(system, q, ctx):
+def gemini_ask(system, q, ctx, img=None):
     """One question to Gemini. Returns (model, text) or raises."""
+    parts = [{"text": (("CONTEXT (live from HotelOps):\n" + ctx + "\n\n") if ctx else "") + "QUESTION: " + q}]
+    if img:
+        parts.append({"inline_data": {"mime_type": "image/jpeg", "data": img}})
     body = {"system_instruction": {"parts": [{"text": system}]},
-            "contents": [{"parts": [{"text": (("CONTEXT (live from HotelOps):\n" + ctx + "\n\n") if ctx else "") + "QUESTION: " + q}]}],
+            "contents": [{"parts": parts}],
             "generationConfig": {"temperature": 0.3, "maxOutputTokens": 2000}}
     last = "no answer"
     for m in GEMINI_MODELS:
@@ -500,12 +503,17 @@ class H(BaseHTTPRequestHandler):
             q = str(raw.get("q") or "").strip()[:1500]
             ctx = str(raw.get("ctx") or "")[:4000]
             system = str(raw.get("system") or "")[:4000]
-            if not q:
+            img = str(raw.get("image") or "")
+            if not re.fullmatch(r"[A-Za-z0-9+/=]*", img) or len(img) > 2400000:
+                img = ""
+            if not q and not img:
                 raise ValueError
+            if not q:
+                q = "Look at this photo from the hotel: say what you see and what to do next."
         except Exception:
             return self.js(400, {"error": "Bad request"})
         try:
-            model, txt = gemini_ask(system, q, ctx)
+            model, txt = gemini_ask(system, q, ctx, img or None)
             return self.js(200, {"model": model, "text": txt})
         except Exception as e:
             return self.js(502, {"error": str(e)[:150]})
@@ -631,11 +639,11 @@ class H(BaseHTTPRequestHandler):
                 n = int(self.headers.get("Content-Length", "0"))
             except Exception:
                 n = 0
-            if 0 < n <= 12000:
+            if 0 < n <= 3600000:
                 self._raw = self.rfile.read(n)
             else:
                 self._raw = b""
-                if n > 12000:
+                if n > 3600000:
                     self.close_connection = True
             return self.brain_ask()
         if u.path == "/api/upload":
