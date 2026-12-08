@@ -51,7 +51,7 @@ def fmt_args(mode, q):
     if h:
         f = "bv*[height<=%s][vcodec^=avc1]+ba[ext=m4a]/bv*[height<=%s]+ba/b[height<=%s]/b" % (h, h, h)
     else:
-        f = "bv*[vcodec^=avc1]+ba[ext=m4a]/bv*+ba/b"
+        f = "bv*[vcodec^=avc1]+ba[ext=m4a]/bv*[height<=1280]+ba/bv*+ba/b"
     return ["-f", f, "--merge-output-format", "mp4", "-S", "res,vcodec:h264"] if not h else ["-f", f, "--merge-output-format", "mp4"]
 
 import unicodedata
@@ -276,7 +276,7 @@ def fix_playable(d, files, url, job):
             if aud: cmd += ["-map", "1:a:0"]
             elif a: cmd += ["-map", "0:a:0"]
             if need_v:
-                cmd += ["-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-pix_fmt", "yuv420p",
+                cmd += ["-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-threads", "2", "-pix_fmt", "yuv420p",
                         "-vf", "scale=-2:'min(1280,ih)'"]
             else:
                 cmd += ["-c:v", "copy"]
