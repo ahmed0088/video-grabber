@@ -233,6 +233,69 @@ def run_job(jid, url, mode, q, thumb, subs):
         return
     return run_job_ytdlp(jid, url, mode, q, thumb, subs)
 
+def probe_streams(path):
+    try:
+        p = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=codec_type,codec_name,pix_fmt,height", "-of", "json", path],
+                           capture_output=True, text=True, timeout=30)
+        return json.loads(p.stdout or "{}").get("streams", [])
+    except Exception:
+        return []
+
+def fix_playable(d, files, url, job):
+    """Instagram (and YouTube) often serve VP9/AV1 video, or video with no audio. iPhones then play only the sound
+    (or nothing). Make every video file H.264 + AAC so it plays and saves to the gallery everywhere."""
+    out = []
+    for f in files:
+        if not f.lower().endswith((".mp4", ".webm", ".mkv", ".mov")):
+            out.append(f); continue
+        try:
+            st = probe_streams(f)
+            v = next((s for s in st if s.get("codec_type") == "video"), None)
+            a = next((s for s in st if s.get("codec_type") == "audio"), None)
+            if not v:
+                out.append(f); continue
+            aud = None
+            if not a:
+                # video came without sound: fetch the separate audio stream and add it
+                try:
+                    ad = os.path.join(d, "_aud"); os.makedirs(ad, exist_ok=True)
+                    subprocess.run(["yt-dlp", "--no-playlist", "--no-warnings", "--socket-timeout", "20", "-f", "ba/bestaudio",
+                                    "-o", os.path.join(ad, "a.%(ext)s"), "--", url], capture_output=True, text=True, timeout=120)
+                    got = [x for x in glob.glob(os.path.join(ad, "a.*")) if not x.endswith((".part", ".ytdl"))]
+                    aud = got[0] if got else None
+                except Exception:
+                    aud = None
+            need_v = v.get("codec_name") != "h264" or v.get("pix_fmt") not in (None, "yuv420p")
+            if not need_v and not aud:
+                out.append(f); continue
+            job["pct"] = 99
+            tmp = f.rsplit(".", 1)[0] + ".fix.mp4"
+            cmd = ["ffmpeg", "-y", "-v", "error", "-i", f]
+            if aud: cmd += ["-i", aud]
+            cmd += ["-map", "0:v:0"]
+            if aud: cmd += ["-map", "1:a:0"]
+            elif a: cmd += ["-map", "0:a:0"]
+            if need_v:
+                cmd += ["-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-pix_fmt", "yuv420p",
+                        "-vf", "scale=-2:'min(1280,ih)'"]
+            else:
+                cmd += ["-c:v", "copy"]
+            if aud or a: cmd += ["-c:a", "aac", "-b:a", "128k"]
+            cmd += ["-shortest", "-movflags", "+faststart", tmp]
+            r = subprocess.run(cmd, capture_output=True, text=True, timeout=540)
+            if r.returncode == 0 and os.path.isfile(tmp) and os.path.getsize(tmp) > 1000:
+                dst = f.rsplit(".", 1)[0] + ".mp4"
+                os.remove(f)
+                os.replace(tmp, dst)
+                out.append(dst)
+            else:
+                if os.path.isfile(tmp): os.remove(tmp)
+                out.append(f)
+        except Exception:
+            out.append(f)
+    shutil.rmtree(os.path.join(d, "_aud"), ignore_errors=True)
+    return out
+
 def run_job_ytdlp(jid, url, mode, q, thumb, subs):
     job = JOBS[jid]
     d = os.path.join(TMP, jid)
@@ -257,6 +320,8 @@ def run_job_ytdlp(jid, url, mode, q, thumb, subs):
             err = (p.stderr or "").strip().splitlines()[-1:] or ["failed"]
             job.update(state="failed", error=friendly_error(err[0]))
             return
+        if mode == "video":
+            files = fix_playable(d, files, url, job)
         files = tidy_files(d, files, url)
         # main file first
         files.sort(key=lambda f: (0 if f.endswith((".mp4", ".mp3", ".m4a")) else 1, f))
