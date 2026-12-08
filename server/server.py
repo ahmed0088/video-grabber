@@ -441,7 +441,7 @@ def cleaner():
 # --- HotelOps cloud-run proxy: holds the GitHub start key (env GH_START_KEY) so no device has to ---
 GH_KEY = os.environ.get("GH_START_KEY", "").strip()
 GH_REPO = "ahmed0088/Depature-Tool"
-GH_FLOWS = set(f for f in os.environ.get("GH_WORKFLOWS", "neorcha.yml,accor-loop.yml,enroll.yml,ingauge-audit.yml,manual-sales.yml,opera-cloud.yml,opera-scan.yml,outlook-probe.yml").split(",") if f)
+GH_FLOWS = set(f for f in os.environ.get("GH_WORKFLOWS", "neorcha.yml,accor-loop.yml,enroll.yml,ingauge-audit.yml,manual-sales.yml,opera-cloud.yml,opera-scan.yml,outlook-probe.yml,outlook-reader.yml").split(",") if f)
 GH_DISP = []
 # Only these HotelOps (Firebase) logins may use the proxy. Empty list = proxy refuses everything.
 GH_ALLOWED = set(e.strip().lower() for e in os.environ.get("GH_ALLOWED_EMAILS", "").split(",") if e.strip())
