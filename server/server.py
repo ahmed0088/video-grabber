@@ -270,13 +270,13 @@ def fix_playable(d, files, url, job):
                 out.append(f); continue
             job["pct"] = 99
             tmp = f.rsplit(".", 1)[0] + ".fix.mp4"
-            cmd = ["ffmpeg", "-y", "-v", "error", "-i", f]
+            cmd = ["nice", "-n", "10", "ffmpeg", "-y", "-v", "error", "-i", f]
             if aud: cmd += ["-i", aud]
             cmd += ["-map", "0:v:0"]
             if aud: cmd += ["-map", "1:a:0"]
             elif a: cmd += ["-map", "0:a:0"]
             if need_v:
-                cmd += ["-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-threads", "2", "-pix_fmt", "yuv420p",
+                cmd += ["-c:v", "libx264", "-preset", "ultrafast", "-crf", "26", "-threads", "1", "-pix_fmt", "yuv420p",
                         "-vf", "scale=-2:'min(1280,ih)'"]
             else:
                 cmd += ["-c:v", "copy"]
