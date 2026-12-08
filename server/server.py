@@ -491,6 +491,8 @@ GEMINI_MODELS = [m.strip() for m in os.environ.get("GEMINI_MODELS", "gemini-3-fl
 
 # Privacy boundary: live hotel data never leaves for an external AI. Only these
 # context lines may reach Gemini; everything else a client sends is dropped here.
+# Widened Dec 8 by the owner's explicit choice: HIS OWN work-mail metadata (sender, subject,
+# preview) may be sent in the question for the Outlook mail assistant. Guest/hotel data stays blocked.
 _CTX_ALLOW = (
     re.compile(r"^Open page: [A-Za-z0-9][A-Za-z0-9 _-]{0,38}$"),
     re.compile(r"^Now: [0-9A-Za-z :,+()/-]{1,40}$"),
@@ -587,7 +589,7 @@ class H(BaseHTTPRequestHandler):
             return self.js(429, {"error": "Too many requests, wait a few minutes"})
         try:
             raw = json.loads(getattr(self, "_raw", b"") or b"{}")
-            q = str(raw.get("q") or "").strip()[:1500]
+            q = str(raw.get("q") or "").strip()[:6000]
             ctx = clean_ctx(raw.get("ctx"))
             system = str(raw.get("system") or "")[:4000]
             if _BATCH_NAMES.match(q):
