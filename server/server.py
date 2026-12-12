@@ -94,17 +94,25 @@ def run_stream(cmd, job, lo, hi, parse, timeout=900):
     def drain():
         for l in p.stderr: errs.append(l)
     t = threading.Thread(target=drain, daemon=True); t.start()
-    end = time.time() + timeout
+    timed_out = threading.Event()
+    def expire():
+        if p.poll() is None:
+            timed_out.set()
+            p.kill()
+    watchdog = threading.Timer(timeout, expire)
+    watchdog.daemon = True
+    watchdog.start()
     try:
         for line in p.stdout:
             v = parse(line)
             if v is not None:
                 job["pct"] = max(job.get("pct", 0), round(lo + (hi - lo) * max(0.0, min(100.0, v)) / 100.0, 1))
-            if time.time() > end:
-                p.kill(); raise subprocess.TimeoutExpired(cmd, timeout)
         p.wait(timeout=30)
     finally:
+        watchdog.cancel()
         if p.poll() is None: p.kill()
+        p.wait()
+    if timed_out.is_set(): raise subprocess.TimeoutExpired(cmd, timeout)
     t.join(timeout=2)
     return p.returncode, "".join(errs).strip()
 
@@ -170,7 +178,7 @@ def run_photo_job(jid, it, mode, url):
     job = JOBS[jid]; d = os.path.join(TMP, jid); os.makedirs(d, exist_ok=True)
     imgs = [(i["imageURL"]["urlList"] or [None])[0] for i in it["imagePost"]["images"]]
     imgs = [x for x in imgs if x][:35]
-    job["state"] = "working"; job["pct"] = 2
+    job["state"] = "working"; job["stage"] = "photos"; job["pct"] = 2
     paths = []
     for i, u in enumerate(imgs):
         p = os.path.join(d, "raw%02d" % i)
@@ -248,11 +256,13 @@ def fix_playable(d, files, url, job):
     for f in files:
         if not f.lower().endswith((".mp4", ".webm", ".mkv", ".mov")):
             out.append(f); continue
+        tmp = None
         try:
             st = probe_streams(f)
             v = next((s for s in st if s.get("codec_type") == "video"), None)
             a = next((s for s in st if s.get("codec_type") == "audio"), None)
             if not v:
+                job["unconverted"] = True
                 out.append(f); continue
             aud = None
             if not a:
@@ -268,7 +278,7 @@ def fix_playable(d, files, url, job):
             need_v = v.get("codec_name") != "h264" or v.get("pix_fmt") not in (None, "yuv420p")
             if not need_v and not aud:
                 out.append(f); continue
-            job["pct"] = 99
+            job["stage"] = "convert"; job["pct"] = max(70, job.get("pct", 0))
             tmp = f.rsplit(".", 1)[0] + ".fix.mp4"
             cmd = ["nice", "-n", "10", "ffmpeg", "-y", "-v", "error", "-i", f]
             if aud: cmd += ["-i", aud]
@@ -282,16 +292,24 @@ def fix_playable(d, files, url, job):
                 cmd += ["-c:v", "copy"]
             if aud or a: cmd += ["-c:a", "aac", "-b:a", "128k"]
             cmd += ["-shortest", "-movflags", "+faststart", tmp]
-            r = subprocess.run(cmd, capture_output=True, text=True, timeout=540)
-            if r.returncode == 0 and os.path.isfile(tmp) and os.path.getsize(tmp) > 1000:
+            span = media_duration(f) or 1
+            def fix_pf(line, _span=span):
+                m = re.match(r"out_time_(?:us|ms)=(\d+)", line.strip())
+                return (int(m.group(1)) / 1e6 / _span * 100.0) if m else None
+            cmd = cmd[:4] + ["-progress", "pipe:1", "-nostats"] + cmd[4:]
+            rc, _serr = run_stream(cmd, job, 70, 99, fix_pf, 540)
+            if rc == 0 and os.path.isfile(tmp) and os.path.getsize(tmp) > 1000:
                 dst = f.rsplit(".", 1)[0] + ".mp4"
-                os.remove(f)
                 os.replace(tmp, dst)
+                if f != dst: os.remove(f)
                 out.append(dst)
             else:
                 if os.path.isfile(tmp): os.remove(tmp)
+                job["unconverted"] = True   # serving the original: do not let the phone promise iPhone playback
                 out.append(f)
         except Exception:
+            if tmp and os.path.isfile(tmp): os.remove(tmp)
+            job["unconverted"] = True
             out.append(f)
     shutil.rmtree(os.path.join(d, "_aud"), ignore_errors=True)
     return out
@@ -302,7 +320,7 @@ def run_job_ytdlp(jid, url, mode, q, thumb, subs):
     os.makedirs(d, exist_ok=True)
     try:
         with SLOTS:
-            job["state"] = "working"
+            job["state"] = "working"; job["stage"] = "download"
             cmd = ["yt-dlp", "--no-playlist", "--no-warnings",
                    "--max-filesize", "%dM" % MAXMB, "--socket-timeout", "20", "--retries", "3",
                    "-o", os.path.join(d, "%(title).200B.%(ext)s")]
@@ -312,7 +330,7 @@ def run_job_ytdlp(jid, url, mode, q, thumb, subs):
             if subs:
                 cmd += ["--write-subs", "--write-auto-subs", "--sub-langs", "en.*,ar.*", "--convert-subs", "srt"]
             cmd += ["--newline", "--progress", "--progress-template", "dlp:%(progress._percent_str)s", "--", url]
-            rc, serr = run_stream(cmd, job, 0, 100, parse_ytdlp, 600)
+            rc, serr = run_stream(cmd, job, 0, 70, parse_ytdlp, 600)
             class _P: pass
             p = _P(); p.returncode = rc; p.stderr = serr
         files = sorted(f for f in glob.glob(os.path.join(d, "*")) if os.path.isfile(f) and not f.endswith((".part", ".ytdl")))
@@ -326,7 +344,7 @@ def run_job_ytdlp(jid, url, mode, q, thumb, subs):
         # main file first
         files.sort(key=lambda f: (0 if f.endswith((".mp4", ".mp3", ".m4a")) else 1, f))
         job["files"] = [{"name": os.path.basename(f), "size": os.path.getsize(f)} for f in files]
-        job["state"] = "done"
+        job["state"] = "done"; job["stage"] = "ready"
     except subprocess.TimeoutExpired:
         job.update(state="failed", error=friendly_error("timed out"))
     except Exception as e:
@@ -688,11 +706,16 @@ class H(BaseHTTPRequestHandler):
         m = re.match(r"^/api/status/([a-f0-9]{12})$", u.path)
         if m:
             j = JOBS.get(m.group(1))
-            if not j: return self.js(404, {"error": "Expired"})
+            if not j: return self.js(404, {"state": "failed", "error": "This job is no longer available. Tap Try again."})
+            if j["state"] == "done" and j.get("unconverted") and qs.get("original") != "1":
+                return self.js(200, {"state": "failed", "error": "Could not prepare this file for iPhone. Update the app to save the original format."})
             out = {"state": j["state"]}
             out["pct"] = j.get("pct", 0)
+            out["stage"] = j.get("stage", "")
             if j["state"] == "failed": out["error"] = j.get("error", "failed")
-            if j["state"] == "done": out["files"] = j["files"]
+            if j["state"] == "done":
+                out["files"] = j["files"]
+                if j.get("unconverted"): out["note"] = "original-format"
             return self.js(200, out)
         m = re.match(r"^/api/file/([a-f0-9]{12})/(\d+)$", u.path)
         if m:
@@ -824,4 +847,3 @@ if __name__ == "__main__":
     threading.Thread(target=cleaner, daemon=True).start()
     print("listening", PORT, flush=True)
     ThreadingHTTPServer(("0.0.0.0", PORT), H).serve_forever()
-
