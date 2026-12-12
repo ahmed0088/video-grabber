@@ -1,7 +1,7 @@
 /* Video Grabber shared shell: bottom nav, account (Firebase), library sync, version + hard restart. */
 (function () {
   "use strict";
-  var APP_VERSION = "2.4.1";
+  var APP_VERSION = "2.5.0";
   var ADMIN_EMAIL = "ahmedelsafty0022@gmail.com";
   var FB = { apiKey: "AIzaSyA6cr6KE0bpeOyW1CPTmE1ow3shqHOr7Ck", authDomain: "video-grabber-studio.firebaseapp.com", projectId: "video-grabber-studio", storageBucket: "video-grabber-studio.firebasestorage.app", messagingSenderId: "1198925194", appId: "1:1198925194:web:c791ad82d8708e7e2e5473" };
   var V = "https://www.gstatic.com/firebasejs/11.0.2/";
