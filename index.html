@@ -136,6 +136,7 @@ footer{text-align:center;color:#5d647c;font-size:12px;margin-top:20px}
 #inst button{flex:1;height:42px;border:0;border-radius:12px;font:700 14px -apple-system,system-ui,sans-serif;cursor:pointer;background:var(--panel2);color:var(--tx)}
 #inst button.p{background:var(--g)}
 .ibtn{font:700 12px -apple-system,system-ui,sans-serif}
+.pctline{display:flex;align-items:center;gap:12px}#pctBig{min-width:64px;text-align:right;font:800 26px/1 -apple-system,system-ui,sans-serif;letter-spacing:-.5px;color:#fff;font-variant-numeric:tabular-nums}#pctBig:empty{display:none}.pctline .bar{flex:1}
 </style>
 </head>
 <body>
@@ -189,8 +190,8 @@ footer{text-align:center;color:#5d647c;font-size:12px;margin-top:20px}
     <div class="stp" data-s="2"><i>2</i>Processing</div>
     <div class="stp" data-s="3"><i>3</i>Ready</div>
   </div>
-  <div class="bar ind" id="bar"><b></b></div>
-  <div id="st"></div>
+  <div class="pctline"><span id="pctBig" aria-hidden="true"></span><div class="bar ind" id="bar"><b></b></div></div>
+  <div id="st" role="status" aria-live="polite"></div>
   <div id="res"></div>
 </div>
 
@@ -256,16 +257,17 @@ function renderHist(){
   $("hist").innerHTML="";
   h.forEach(j=>{const d=document.createElement("div");d.className="hi "+(j.state||"wait");
     const ic=document.createElement("div");ic.className="ic";ic.textContent=j.state==="done"?"\u2713":j.state==="failed"?"!":"\u2026";
-    const s=document.createElement("span");s.textContent=nameOf(j.url)+" \u00b7 "+j.url.replace(/^https?:\/\/(www\.)?/,"");
+    const s=document.createElement("span");s.textContent=(j.state==="wait"?"In progress · ":j.state==="failed"?"Failed · ":"Ready · ")+nameOf(j.url)+" \u00b7 "+j.url.replace(/^https?:\/\/(www\.)?/,"");
     d.append(ic,s);
-    if(j.link){const a=document.createElement("a");a.href=j.link;a.textContent="Get";d.appendChild(a)}
+    if(j.state==="wait" && /^[a-f0-9]{12}$/.test(j.job||"")){const b=document.createElement("button");b.textContent="Check status";b.onclick=()=>{if(activeJob)return;beginJob(j.id);$("prog").classList.remove("hide");$("prog").scrollIntoView({block:"center"});watchJob(j.url,j.id,j.job,j.mode);};d.appendChild(b)}
+    else if(j.link){const a=document.createElement("a");a.href=j.link;a.textContent="Get";d.appendChild(a)}
     else{const b=document.createElement("button");b.textContent="Retry";b.onclick=()=>{$("url").value=j.url;detect();scrollTo({top:0,behavior:"smooth"})};d.appendChild(b)}
     $("hist").appendChild(d)});
 }
 $("hclr").onclick=()=>{localStorage.vg="[]";renderHist();toast("History cleared")};
 function niceErr(t){t=String(t||"");if(/^error|https?:\/\/|traceback|yt-dlp/i.test(t)||t.length>140)return /unsupported url/i.test(t)?"This link type isn't supported. Try the link from the app's Share button.":"Could not save this link. Check it and try again.";return t}
 function setSt(t,c){if(c==="bad")t=niceErr(t);$("st").textContent=t;$("st").className=c||""}
-function step(n,state){
+function step(n,state){if(n!==2)$("pctBig").textContent="";
   document.querySelectorAll(".stp").forEach(e=>{const s=+e.dataset.s;e.className="stp"+(s<n?" ok":s===n?(state==="bad"?" bad":state==="ok"?" ok":" on"):"");
     const i=e.querySelector("i");i.className=(s===n&&!state)?"spin":"";i.textContent=(s<n||(s===n&&state==="ok"))?"\u2713":(s===n&&state==="bad")?"!":s});
   const bar=$("bar");
@@ -273,7 +275,7 @@ function step(n,state){
   else if(state==="bad"){bar.className="bar";bar.firstElementChild.style.width="100%";bar.firstElementChild.style.background="var(--bad)"}
   else{bar.className="bar ind";bar.firstElementChild.style.width="";bar.firstElementChild.style.background=""}
 }
-function setPct(p){const bar=$("bar");bar.className="bar";const b=bar.firstElementChild;b.style.width=Math.max(4,Math.min(100,p))+"%";b.style.background=""}
+function setPct(p){const bar=$("bar");bar.className="bar";const b=bar.firstElementChild;b.style.width=Math.max(4,Math.min(100,p))+"%";b.style.background="";$("pctBig").textContent=Math.round(p)+"%"}
 function failUi(id,msg){
   step(1,"bad");setSt(msg,"bad");finish(id,"failed");
   const url=(hist().find(x=>x.id===id)||{}).url||"";
@@ -312,7 +314,10 @@ async function shareFile(jid,f,btn){
   }catch(e){if(e&&e.name!=="AbortError")toast("Could not open share sheet, use the Save button")}
   btn.textContent="Save to Photos / Share";
 }
-async function runApi(url,id,tried){
+let activeJob=null;
+function beginJob(id){activeJob=id;$("go").disabled=true;}
+async function runApi(url,id){
+  const jobMode=mode;
   step(1);setSt("Sending to the server...");
   let jid;
   const wakeT=setTimeout(()=>setSt("Waking the server. It sleeps when idle, the first request can take up to a minute..."),7000);
@@ -321,47 +326,59 @@ async function runApi(url,id,tried){
     clearTimeout(wakeT);
     const d=await r.json();
     if(!r.ok){failUi(id,d.error||"Request rejected. Tap Try again.");return}
-    jid=d.id;
-  }catch(e){clearTimeout(wakeT);if(!tried){setSt("Server is waking up, trying again...");setTimeout(()=>runApi(url,id,true),5000);return}
+    jid=d.id;if(!/^[a-f0-9]{12}$/.test(jid||""))throw new Error("Missing job id");
+  }catch(e){clearTimeout(wakeT);
     failUi(id,"Could not reach the server. Check your connection and tap Try again.");return}
-  step(2);setSt("Downloading on the server...");
-  let n=0;
+  const h=hist(), row=h.find(x=>x.id===id);if(row){row.job=jid;row.mode=jobMode;saveHist(h);renderHist();}
+  watchJob(url,id,jid,jobMode);
+}
+function watchJob(url,id,jid,jobMode){
+  step(2);setSt("Checking download status...");
+  let n=0, workingSince=0, pct=0, checking=false;
   clearInterval(timer);
   timer=setInterval(async()=>{
-    n++;if(n>300){clearInterval(timer);failUi(id,"Timed out.");return}
+    if(checking)return;checking=true;
+    n++;if(n>570){checking=false;clearInterval(timer);failUi(id,"Timed out.");return}
     try{
-      const d=await (await fetch(API+"/api/status/"+jid)).json();
+      const d=await (await fetch(API+"/api/status/"+jid+"?original=1",{cache:"no-store",signal:AbortSignal.timeout(12000)})).json();
+      if(d&&!d.state){clearInterval(timer);failUi(id,"This job is no longer available. Tap Try again.");return}
       if(d.state==="failed"){clearInterval(timer);failUi(id,d.error||"This link can't be fetched (private, login-only or blocked).");return}
       if(d.state!=="done"){
         step(2);
-        if(d.state==="working"&&d.pct>0){setSt("Downloading on the server... "+Math.round(d.pct)+"%");setPct(d.pct)}
-        else setSt(d.state==="working"?"Downloading on the server...":"In line on the server...");
+        const stage=d.stage||"";
+        if(stage==="convert"&&!workingSince)workingSince=Date.now();if(stage!=="convert")workingSince=0;
+        const label=stage==="convert"?"Getting it ready for your phone... ":stage==="photos"?"Making the slideshow... ":stage==="download"?"Fetching your file... ":"Preparing your file... ";
+        if(d.state==="working"&&stage&&d.pct>0){pct=Math.max(pct,Math.min(99,Number(d.pct)||0));setSt(label+Math.round(pct)+"%"+(workingSince&&Date.now()-workingSince>45000?" (a big file can take a few minutes)":""));setPct(pct)}
+        else setSt(d.state==="working"?label.replace(/\s+$/,""):"In line on the server...");
         return;
       }
-      clearInterval(timer);step(3,"ok");setSt("Ready. Your download should start by itself.","ok");
+      const files=Array.isArray(d.files)?d.files.map((f,i)=>({f,i})).filter(({f})=>f&&typeof f.name==='string'&&Number(f.size)>0):[];
+      if(!files.length){clearInterval(timer);failUi(id,"No file was returned. Tap Try again.");return;}
+      clearInterval(timer);step(3,"ok");setSt(d.note==="original-format"?"Ready, but it stayed in the original format - it may not play on an iPhone.":"Your file is ready. Choose how to save it.",d.note==="original-format"?"":"ok");
       $("res").innerHTML="";
-      d.files=d.files.map((f,i)=>({f,i})).filter(o=>o.f.size>0);d.files.forEach(o=>$("res").appendChild(fileLink(jid,o.i,o.f)));d.files=d.files.map(o=>o.f);
-      if(!d.files.length){failUi(id,"The server returned an empty file. Try again.");return}
-      const f0=d.files[0],ext0=f0.name.split(".").pop().toLowerCase();
-      const pf=window.VG?VG.prefetch(API+"/api/file/"+jid+"/0",f0.name,{mp4:"video/mp4",mp3:"audio/mpeg",m4a:"audio/mp4"}[ext0]):null;
-      if(pf&&navigator.canShare){const b=document.createElement("button");b.className="sv";b.textContent=mode==="video"?"Save to Photos / Share":"Share / Save to Files";b.onclick=()=>VG.shareFile(pf,f0.name);$("res").appendChild(b)}
+      files.forEach(o=>$("res").appendChild(fileLink(jid,o.i,o.f)));
+      const main=$("res").querySelector("a.dl");
+      const f0=(files.find(o=>main?.href.endsWith("/"+o.i))||files[0]).f,ext0=f0.name.split(".").pop().toLowerCase();
+      const pf=window.VG&&navigator.canShare&&main&&d.note!=="original-format"?VG.prefetch(main.href,f0.name,{mp4:"video/mp4",mp3:"audio/mpeg",m4a:"audio/mp4"}[ext0]):null;
+      if(pf&&navigator.canShare){const b=document.createElement("button");b.className="sv";b.textContent=jobMode==="video"&&d.stage==="ready"&&d.note!=="original-format"?"Save to Photos / Share":"Share / Save to Files";b.onclick=()=>VG.shareFile(pf,f0.name);$("res").appendChild(b)}
       if(/^(mp4|mp3|m4a)$/.test(ext0)){const e=document.createElement("a");e.className="sv";e.href="studio.html?u="+encodeURIComponent(url);e.textContent="Cut or convert this in Studio";$("res").appendChild(e)}
       if(window.VG)VG.log({title:f0.name.replace(/\.[^.]+$/,""),url:url,site:nameOf(url),kind:"download",format:ext0,size:f0.size});
-      finish(id,"done",API+"/api/file/"+jid+"/0");
+      finish(id,"done",main?.href);
       if(navigator.vibrate)navigator.vibrate(80);
-      const first=$("res").querySelector("a.dl");if(first)setTimeout(()=>first.click(),300);
-    }catch(e){setSt("Checking...")}
+      const first=$("res").querySelector("a.dl");if(first&&d.note!=="original-format"&&!(pf&&navigator.canShare))setTimeout(()=>first.click(),300);
+    }catch(e){setSt("Checking...")}finally{checking=false}
   },1500);
 }
-function finish(id,state,link){const h=hist();const j=h.find(x=>x.id===id);if(j){j.state=state;if(link)j.link=link}saveHist(h);renderHist()}
+function finish(id,state,link){if(activeJob===id){activeJob=null;$("go").disabled=false;}const h=hist();const j=h.find(x=>x.id===id);if(j){j.state=state;if(link)j.link=link}saveHist(h);renderHist()}
 $("go").onclick=()=>{
+  if(activeJob)return;
   const url=extract($("url").value);
   if(!/^https?:\/\/\S+$/.test(url)){$("prog").classList.remove("hide");step(1,"bad");setSt("Enter a valid link starting with http","bad");$("url").focus();return}
   const id=Math.random().toString(36).slice(2,8);
   const h=hist();h.unshift({id,url,state:"wait",t:Date.now()});saveHist(h);renderHist();
   $("res").innerHTML="";$("prog").classList.remove("hide");
   $("prog").scrollIntoView({behavior:"smooth",block:"center"});
-  runApi(url,id);
+  beginJob(id);runApi(url,id);
 };
 let infoT=null,lastInfo="";
 function loadInfo(){
